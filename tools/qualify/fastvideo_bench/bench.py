@@ -10,7 +10,7 @@ bench folder, so a variant renders what the owner really rendered. `render` post
 bench server, one at a time: a warm-up first, not kept, then each case with its own seed and
 the next ones (JOB:1 keeps to its own seed). `rest` renders rest_cases.json: every other H3
 path once (text, image, end image, LoRA, start frame, continuation, montage), on the
-references of the first prepared case and the first H3 LoRA of the studio.
+references of the first prepared case, with the studio's LoRA named by LORA.
 """
 
 import argparse
@@ -21,6 +21,9 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+# A neutral style LoRA, never "the first of the folder": what a folder holds can be anything.
+LORA = "H3_RealismSlider"
 
 
 def call(url: str, body=None, timeout: float = 60):
@@ -101,7 +104,7 @@ def fill(value, known: dict):
 def rest(args) -> None:
     today = args.variant == "current"
     prepared = json.loads((args.bench / "cases.json").read_text())[0]["params"]
-    loras = call(args.server + "/api/loras")["h3"]
+    loras = [f for f in call(args.server + "/api/loras")["h3"] if f["name"].startswith(LORA)]
     known = {"prompt": prepared["prompt"], "references": prepared["references"]}
     if loras:
         known["lora"] = [{"name": loras[0]["name"], "strength": 1}]
