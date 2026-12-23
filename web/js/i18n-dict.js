@@ -247,6 +247,26 @@ export const DICT = {
     es: "Modo",
     de: "Modus",
   },
+  "Speed": {
+    fr: "Vitesse",
+    es: "Velocidad",
+    de: "Geschwindigkeit",
+  },
+  "Exact (default)": {
+    fr: "Exacte (par défaut)",
+    es: "Exacta (predeterminada)",
+    de: "Exakt (Standard)",
+  },
+  "Fast (FP4)": {
+    fr: "Rapide (FP4)",
+    es: "Rápida (FP4)",
+    de: "Schnell (FP4)",
+  },
+  "Fast renders 6 to 16 % sooner, but the picture changes for the same seed, and references may be followed less closely.": {
+    fr: "Rapide prend 6 à 16 % de temps en moins, mais l'image change pour la même seed, et les références peuvent être suivies moins fidèlement.",
+    es: "Rápida tarda entre un 6 y un 16 % menos, pero la imagen cambia con la misma semilla y las referencias pueden seguirse con menos fidelidad.",
+    de: "Schnell braucht 6 bis 16 % weniger Zeit, aber das Bild ändert sich beim selben Seed, und Referenzen werden womöglich weniger genau befolgt.",
+  },
   "Preview (4 steps)": {
     fr: "Aperçu (4 étapes)",
     es: "Vista previa (4 pasos)",

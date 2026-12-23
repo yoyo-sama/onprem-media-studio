@@ -18,7 +18,7 @@ set -euo pipefail
 # Pinned versions: keep LLAMA_CPP_REF and FASTVIDEO_REF equal to the defaults
 # of docker/Dockerfile (tests/test_install.py checks it).
 LLAMA_CPP_REF=b11982
-FASTVIDEO_REF=7203b4976eefcd70a52728ca1281797ce96734eb
+FASTVIDEO_REF=1b96b7ad978ad60377546a1fd3e1f069c14b0d58
 TORCH_VERSION=2.12.0
 TORCHVISION_VERSION=0.27.0
 MIN_PYTHON=3.11

@@ -25,7 +25,7 @@ FROM ${BASE_IMAGE} AS fastvideo
 # 2.10: it is installed without its dependencies so the base image's torch
 # stays (docs/H3.md § Torch version), and docker/fastvideo-requirements.txt
 # lists the rest.
-ARG FASTVIDEO_REF=7203b4976eefcd70a52728ca1281797ce96734eb
+ARG FASTVIDEO_REF=1b96b7ad978ad60377546a1fd3e1f069c14b0d58
 ARG FASTVIDEO_KERNEL_ARCH=12.1a
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 RUN git clone https://github.com/hao-ai-lab/FastVideo /src/fastvideo \

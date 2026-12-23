@@ -99,7 +99,8 @@ function enterSession(s) {
 // Gemma's vision describes every image. The brief is the screenplay to split; written in the
 // H3 layout (an imported file, P.parseScreenplay), it gives the segments, their lengths and
 // the shared fields at once, word for word. End images are set on each segment's card.
-// The H3 LoRA stack of the form goes to every segment.
+// The H3 LoRA stack of the form goes to every segment, and the speed of a video from
+// references to every segment made from them.
 export const LONG_TAKE_REFS = 7;
 export async function startLongTake(seed, { first = null, refs = [], from = null } = {}) {
   const text = F.brief(), play = P.parseScreenplay(text);
@@ -113,7 +114,7 @@ export async function startLongTake(seed, { first = null, refs = [], from = null
     : [newChar({ kind: "other", subject: first ? desc(first) : "" }, first ? [imported({ ref: up(first) })] : [])];
   const s = {
     pipeline: "sequence", ...(from ? { from } : {}), wf: F.workflow("h3_sequence"), seed, ratio: $("ratioSelect").value, style: "none",
-    loras: F.formLoras(), startImage: first ? { ref: up(first) } : null, refsGiven: subjects.length + (place ? 1 : 0),
+    loras: F.formLoras(), fast: F.formFast(), startImage: first ? { ref: up(first) } : null, refsGiven: subjects.length + (place ? 1 : 0),
     chars, locFields: place ? { place: desc(place) } : {}, locVariants: place ? [imported({ ref: up(place) })] : [],
     locActive: 0,
     relay: newRelay({ scenario: text, total: RELAY_SEG_DEFAULT, segMax: RELAY_SEG_DEFAULT,
@@ -728,7 +729,8 @@ function segmentJob(s, i) {
   const label = [L("Relay · segment {n}/{total}"), { n: i + 1, total }];
   const noLink = () => new Error(t("Relay, segment {n}: no continuous link possible, segment {p} has no transition frame. Regenerate it.", { n: i + 1, p: i }));
   const r2v = (refs, from, how) => ({ pipeline: "h3-r2v",
-    params: { prompt: seg.prompt_used, duration: from.continue_from ? linkSeconds(seg.duration) : seg.duration, seed: seg.seed, loras: s.loras || [], references: refs.map(x => x.ref), ...from },
+    params: { prompt: seg.prompt_used, duration: from.continue_from ? linkSeconds(seg.duration) : seg.duration, seed: seg.seed, loras: s.loras || [], references: refs.map(x => x.ref),
+      ...(s.fast ? { fast: true } : {}), ...from },
     meta: { label, sub: ["{info} · seed {seed}", { info: `Ref2VA · ${refs.length} ref.${how} · ${seg.duration} s`, seed: seg.seed }] } });
   seg.textStart = false;
   seg.start = null;

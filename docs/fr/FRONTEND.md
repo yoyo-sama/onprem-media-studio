@@ -87,7 +87,9 @@ Les règles de la 1.4 restent valables ; [LESSONS.md](LESSONS.md) en donne les r
   personnage), un job chacun, sans validation. Le prompt est construit par `F.r2vPrompt`, la même
   fonction que la carte de l'assistant. Le sélecteur de gabarit de planche et le menu Style, qui
   ne servaient qu'aux planches retirées, ont disparu ; le Canvas garde sa carte Reference2Video
-  sur deux planches.
+  sur deux planches. Son menu « Vitesse » est sur Exacte par défaut ; « Rapide (FP4) » envoie
+  `fast` ([H3.md](H3.md#précision)), y compris à chaque segment fait à partir des références quand la
+  vidéo dépasse 15 s. Aucun autre pipeline, carte ou nœud du Canvas ne le propose.
 - **Le brief n'appartient qu'à l'utilisateur.** Les exemples sont des placeholders, jamais des
   valeurs ; un brief vide ne lance rien.
 - **« → Utiliser en entrée » suit le pipeline affiché** (images et vidéos, carte de la galerie

@@ -120,6 +120,10 @@ export function formLoras() {
   return folder ? stackParams(loraStack(folder)) : [];
 }
 
+// Speed of a video from references (server h3.py, `fast`): only that pipeline shows it, and
+// the parameter is sent only when it is on.
+export const formFast = () => currentPipeline() === "reference2video" && $("r2vSpeedSelect").value === "fast";
+
 // H3 prompts over 7,000 characters are trimmed, and the log says so.
 export const capH3 = text => P.capH3Prompt(text, (msg, params) => log("warn", msg, params));
 

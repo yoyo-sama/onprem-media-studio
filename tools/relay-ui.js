@@ -986,6 +986,8 @@ const SPLIT = {
                                                { name: "racket.png", mimeType: "image/png", buffer: Buffer.from(PNG, "base64") }]);
   await page.fill("#brief", "She plays tennis on a clay court.");
   await page.fill("#videoDuration", "30");
+  check(await page.inputValue("#r2vSpeedSelect") === "exact", "the video from references is not exact by default");
+  await page.selectOption("#r2vSpeedSelect", "fast");
   before = jobs.length;
   await page.click("#generateBtn");
   await splitOpen();
@@ -993,6 +995,27 @@ const SPLIT = {
   check(same(lt.map(j => j.pipeline), ["h3-r2v", "h3-r2v", "h3-r2v", "video-stitch"]) && lt.slice(0, 3).every(j => j.params.references?.length === 2)
     && !lt[0]?.params.continue_from && same(lt[1]?.params.continue_from, outOf(lt[0])),
     `Video from references at 30 s: ${JSON.stringify(lt.map(j => [j.pipeline, j.params.references?.length]))}`);
+  // Its speed: the fast attention goes to every segment made from the references, or to the one
+  // clip; exact (the default) sends nothing, and no other pipeline shows the choice.
+  check(lt.slice(0, 3).every(j => j.params.fast === true) && !("fast" in lt[3].params),
+    `fast long take: ${JSON.stringify(lt.map(j => j.params.fast))}`);
+  await fresh("reference2video");
+  for (const speed of ["fast", "exact"]) {
+    if (speed === "fast")
+      await page.setInputFiles("#refImagesInput", { name: "her.png", mimeType: "image/png", buffer: Buffer.from(PNG, "base64") });
+    await page.fill("#brief", "She plays tennis on a clay court.");
+    await page.selectOption("#r2vSpeedSelect", speed);
+    before = jobs.length;
+    await page.click("#generateBtn");
+    await page.waitForFunction(() => !document.getElementById("generateBtn").disabled);
+    await page.waitForTimeout(300);
+    const clip = jobs.slice(before).filter(j => j.pipeline === "h3-r2v");
+    check(clip.length === 1 && clip[0].params.fast === (speed === "fast" ? true : undefined),
+      `${speed} video from references: ${JSON.stringify(clip.map(j => j.params.fast))}`);
+  }
+  await page.selectOption("#r2vSpeedSelect", "fast");
+  await page.selectOption("#pipelineSelect", "text2video");
+  check(await page.isHidden("#r2vSpeedWrap"), "Text2Video shows the speed of the video from references");
 
   // Out of range: refused under Generate, nothing submitted.
   await fresh("text2video");
