@@ -235,6 +235,17 @@ def test_r2v_first_pass_size_can_be_asked_for_a_bench(client, engines):
         assert "pass1_megapixels" in rejected(client, "h3-r2v", {"prompt": "p", "references": [sheet], "pass1_megapixels": bad})
 
 
+def test_r2v_fast_reaches_both_passes_and_is_off_by_default(client, engines, capsys):
+    sheet = upload(client, 192, 108)
+    job = run(client, "h3-r2v", {"prompt": "<Picture 1>", "references": [sheet], "fast": True})
+    assert [c["fast"] for c in calls(engines)] == [True, True] and job["params"]["fast"] is True
+    assert "1 reference(s), fast in " in capsys.readouterr().out
+    job = run(client, "h3-r2v", {"prompt": "<Picture 1>", "references": [sheet]})
+    assert [c["fast"] for c in calls(engines)[2:]] == [False, False] and job["params"]["fast"] is False
+    assert "fast must be true or false" in rejected(client, "h3-r2v", {"prompt": "p", "references": [sheet], "fast": 1})
+    assert "Unknown parameter" in rejected(client, "h3-t2v", {"prompt": "p", "fast": True})
+
+
 def test_r2v_start_frame_goes_to_both_passes_and_patches_fastvideo(client, engines, monkeypatch, capsys):
     """A Relay continuous segment: the references AND the previous clip's last frame. The
     start frame is not a reference (<Picture 1> is the sheet) and reaches both passes."""
@@ -437,6 +448,11 @@ def test_environment_profiles(tmp_path, monkeypatch):
     assert "FASTVIDEO_H3_ADALN_TABLE" not in env  # would bypass the LoRA and the refine timesteps
     v2_env = h3_runtime.environment(h3_runtime.EngineSpec(tmp_path, ref2va=False))
     assert v2_env["FASTVIDEO_H3_VSA_FP4"] == "1" and "FASTVIDEO_H3_VAE_NVFP4_DECODER" not in v2_env
+    # The AdaLN cache reads the weights past a LoRA on these layers: only without one.
+    assert env["FASTVIDEO_H3_ADALN_CACHE"] == v2_env["FASTVIDEO_H3_ADALN_CACHE"] == "1"
+    styled = h3_runtime.environment(h3_runtime.EngineSpec(tmp_path, ref2va=True, lora=tmp_path / "s.safetensors"))
+    assert "FASTVIDEO_H3_ADALN_CACHE" not in styled
+    assert "FASTVIDEO_H3_VSA_PREFIX_DENSE_FP4" not in env  # set per request (Engine.generate)
     # A V2 build must not inherit the OmniRef settings of the previous one.
     monkeypatch.setattr(h3_runtime.os, "environ", {})
     h3_runtime._apply_env(env)
@@ -488,6 +504,50 @@ def make_engine(generator):
     engine = object.__new__(h3_runtime.Engine)
     engine.generator = generator
     return engine
+
+
+def test_fast_lasts_one_request(fake_fastvideo, tmp_path, monkeypatch):
+    """FastVideo reads the variable at every attention call: set for the request, gone after it,
+    a failed one included."""
+    name = "FASTVIDEO_H3_VSA_PREFIX_DENSE_FP4"
+    monkeypatch.setattr(h3_runtime.os, "environ", {})
+    seen = []
+    gen = SimpleNamespace(executor=None, generate=lambda request: seen.append(h3_runtime.os.environ.get(name)))
+    engine = make_engine(gen)
+    ask = dict(prompt="p", width=736, height=416, frames=124, steps=3, seed=1, output=tmp_path / "x.mp4")
+    engine.generate(FakeCtx(), fast=True, **ask)
+    engine.generate(FakeCtx(), **ask)
+    assert seen == ["1", None]
+
+    def fails(request):
+        raise RuntimeError("CUDA error")
+    gen.generate = fails
+    with pytest.raises(RuntimeError):
+        engine.generate(FakeCtx(), fast=True, **ask)
+    assert name not in h3_runtime.os.environ
+
+
+def test_a_torch_without_varlen_gets_a_stand_in(monkeypatch):
+    """NVIDIA's torch 2.10 pre-release lacks a module newer FastVideo imports."""
+    name = "torch.nn.attention.varlen"
+    encoder = ModuleType("fastvideo.models.encoders.minimax_h3_qwen3_vl")
+    encoder._can_use_vision_varlen = lambda *tensors: True
+    package = ModuleType("fastvideo.models.encoders")
+    package.minimax_h3_qwen3_vl = encoder
+    for module in (ModuleType("fastvideo"), ModuleType("fastvideo.models"), package, encoder):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    present = ModuleType(name)
+    present.varlen_attn = print
+    for parent in ("torch", "torch.nn", "torch.nn.attention"):
+        monkeypatch.setitem(sys.modules, parent, ModuleType(parent))
+    monkeypatch.setitem(sys.modules, name, present)
+    h3_runtime.supply_varlen()
+    h3_runtime._encode_images_without_varlen()
+    assert sys.modules[name] is present and encoder._can_use_vision_varlen(1, 2, 3)
+    monkeypatch.setitem(sys.modules, name, None)  # what an absent module does to its import
+    h3_runtime.supply_varlen()
+    h3_runtime._encode_images_without_varlen()
+    assert sys.modules[name].varlen_attn is None and not encoder._can_use_vision_varlen(1, 2, 3)
 
 
 def test_overrides_apply_to_one_request_then_restore(fake_fastvideo, tmp_path):

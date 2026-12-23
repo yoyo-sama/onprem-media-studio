@@ -258,7 +258,8 @@ The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 58 technical le
 10. **Upgrading FastVideo**: re-check the two stage classes wrapped by
     `h3_runtime.report_stages` (`MiniMaxH3DenoisingStage`, `MiniMaxH3VideoDecodingStage`), the
     per-step `scheduler.step` call, and the latent-preparation code patched by `h3_continue.py`
-    and `h3_start_frame.py`; keep the never-upscale reference rule.
+    and `h3_start_frame.py`; keep the never-upscale reference rule; run
+    `tools/qualify/fastvideo_bench/bench.sh` (`check`, `render`, `rest`) before and after (LESSONS #64).
 11. **Measure, don't guess**: every speed change came from a bench script in `tools/qualify/`
     (`load_speed.sh`, `render_speed.sh`, `qwen_fast_bench.sh`, `moss_bench.py`,
     `run_upscale.py`). A bench run with `docker exec -i studio python - < script` shows only as
@@ -331,12 +332,15 @@ The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 58 technical le
 | #56 | 2026-11-22 | Long take segment 1 on a first frame sees the subject references (`h3-r2v` + start picture held 22 frames); dropped references renumbered in prompts |
 | #57 | 2026-11-25 | This handover refreshed to `main` 756bc78 |
 | #58 | 2026-11-25 | Long take chain queued whole on the server (finishes with the page closed); over 15 s, Text2Video, Image2Video and Video from references become a long take; latent overlap counted in lengths; subjects' look from the split with no reference; alignment sentence once in Image2Video. Two closed-page control renders on 95c7 |
+| (this PR) | 2026-12 | FastVideo of 2026-12-22 with its AdaLN cache (same r2v videos, 20 % less time), "Speed: Fast (FP4)" on Video from references, off by default; bench in `tools/qualify/fastvideo_bench/` |
 
 ## 10. Open items
 
 Nothing below was asked to be done now; each waits for the owner.
 
 **Checks on a GB10, never done**
+- FastVideo of 2026-12-22: only `h3-r2v` on references alone was rendered. Text, image, FL2VA, LoRA,
+  start frame, `continue_from` and `video-stitch` remain (`bench.sh rest`).
 - r2v with clip and sound references (PR #11): never rendered on a GB10.
 - H3 progress bar (PR #30, merged before any GPU render): confirm that it moves step by step on
   an H3 render.

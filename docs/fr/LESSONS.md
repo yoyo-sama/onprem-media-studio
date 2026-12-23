@@ -456,6 +456,17 @@ Version anglaise (de référence) : [../LESSONS.md](../LESSONS.md).
     coûte environ +90 % en passe 1) ; des visages de 30 à 40 px en plan très large restent
     déformés, donc le scénario garde les visages grands. Une prise a eu trois fondus dans un
     segment, l'autre aucun : la seed, pas la taille de la première passe.
+64. **Mettre FastVideo à jour sur un banc de vrais rendus passés, version contre version.** Rejouer
+    les jobs `h3-r2v` du propriétaire sur la version du 2026-10-27 et sur celle du 2026-12-22 a donné
+    les mêmes octets en 20 % de temps en moins, ce qu'aucune lecture du journal des changements ne
+    pouvait promettre. Trois pièges en route : FastVideo passe maintenant `short_edge=` au calcul de
+    taille des références que nous remplaçons, donc chaque r2v aurait échoué ; la pré-version 2.10 du
+    torch de NVIDIA n'a pas un module que le 2.10.0 public possède, donc la vérification des imports
+    sur la roue PyPI passait et le premier banc non (vérifier dans l'image, avant d'arrêter le
+    studio) ; et le cache AdaLN lit les poids en contournant une LoRA posée dessus, il est donc coupé
+    avec une pile. L'attention FP4 sur les références gagne encore 10 % mais change l'image, et un
+    pêcheur sur deux a gagné une capuche : une option, désactivée par défaut. (promaxgb10-95c7,
+    2026-12-23)
 
 ## 8. Front end (pour le portage de l'étape 4)
 

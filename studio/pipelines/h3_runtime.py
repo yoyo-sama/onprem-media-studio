@@ -9,7 +9,9 @@ Recipes followed (FastVideo `examples/inference/basic/`):
 Two things are deliberately left out of the recipes: the precomputed AdaLN
 table (it would bypass the LoRA on the AdaLN layers and only holds the
 timesteps of the trained schedule, not those of the refine pass), and any
-speed-up LoRA.
+speed-up LoRA. The AdaLN cache, computed from the checkpoint's own weights at the
+timesteps each request really uses, is exact and is on when the engine has no
+LoRA (it bypasses one on these layers as well).
 
 One more departure, for Ref2VA only: FastVideo resizes every image reference
 to a 2048 px short edge, upscaling small ones, and keeps image references
@@ -24,7 +26,8 @@ stages: FastVideo has no step callback, so its H3 denoising stage is wrapped to
 count the scheduler steps and its video decoding stage to say when it starts
 (report_stages); the tensors and calls are unchanged. FastVideo reads its
 environment when the generator is built, which is why a LoRA change builds a
-new one.
+new one; _FAST_PREFIX alone is read at every attention call, so a request sets it
+for itself (Engine.generate, `fast`).
 
 fastvideo and torch are imported inside functions: the server and the unit
 tests run without them.
@@ -32,9 +35,11 @@ tests run without them.
 
 import contextlib
 import os
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 
 _SPARK_ENV = {
     "FASTVIDEO_ATTENTION_BACKEND": "VIDEO_SPARSE_ATTN_H3",
@@ -64,10 +69,15 @@ _OMNIREF_ENV = {
     "FASTVIDEO_H3_VAE_TILE_PARALLEL": "1",
     "FASTVIDEO_H3_REF2VA_MEMO_ENTRIES": "16",
 }
+# Exact: each block's AdaLN output is kept per timestep instead of being computed at every
+# step. It reads the layer's weights directly, past a LoRA on it: only without LoRA.
+_ADALN_CACHE = "FASTVIDEO_H3_ADALN_CACHE"
+# Approximate: the attention of the prefix (text, references, sound) in NVFP4 instead of bf16.
+_FAST_PREFIX = "FASTVIDEO_H3_VSA_PREFIX_DENSE_FP4"
 # Keys this module may set; any of them not in a profile is removed, so that a
 # V2 engine does not inherit OmniRef settings from the previous build.
 _ALL_KEYS = set(_SPARK_ENV) | set(_NVFP4_ENV) | set(_OMNIREF_ENV) | {
-    "FASTVIDEO_H3_VAE_NVFP4_DECODER"}
+    "FASTVIDEO_H3_VAE_NVFP4_DECODER", _ADALN_CACHE, _FAST_PREFIX}
 
 REFERENCE_SHORT_EDGE = 2048
 
@@ -94,6 +104,8 @@ def environment(spec: EngineSpec) -> dict[str, str]:
     if spec.ref2va:
         env.update(_OMNIREF_ENV)
         env["FASTVIDEO_H3_VAE_NVFP4_DECODER"] = str(spec.model_dir / "vae_decoder_nvfp4" / "decoder-nvfp4.safetensors")
+    if spec.lora is None:
+        env[_ADALN_CACHE] = "1"
     return env
 
 
@@ -275,6 +287,28 @@ def report_stages() -> None:
     denoising.forward, decoding.forward = denoise_forward, decode_forward
 
 
+_VARLEN = "torch.nn.attention.varlen"
+
+
+def supply_varlen() -> None:
+    """Let FastVideo import on a torch without variable-length attention: the NGC 25.11 image
+    ships a 2.10 pre-release that lacks this module of the public 2.10. FastVideo imports it for
+    its image encoder, which has a path without it (one attention call per image, as before);
+    Engine keeps the encoder on that path. To call before anything imports fastvideo."""
+    try:
+        import torch.nn.attention.varlen  # noqa: F401
+    except ImportError:
+        missing = ModuleType(_VARLEN)
+        missing.varlen_attn = None
+        sys.modules[_VARLEN] = missing
+
+
+def _encode_images_without_varlen() -> None:
+    if sys.modules[_VARLEN].varlen_attn is None:
+        from fastvideo.models.encoders import minimax_h3_qwen3_vl
+        minimax_h3_qwen3_vl._can_use_vision_varlen = lambda query, key, value: False
+
+
 def _apply_env(env: dict[str, str]) -> None:
     for key in _ALL_KEYS - set(env):
         os.environ.pop(key, None)
@@ -285,11 +319,13 @@ class Engine:
     """A built FastVideo generator for one spec. close() frees it."""
 
     def __init__(self, spec: EngineSpec):
+        supply_varlen()
         from fastvideo import VideoGenerator
         from fastvideo.api import (CompileConfig, ComponentConfig, EngineConfig, GeneratorConfig,
                                    OffloadConfig, PipelineSelection, QuantizationConfig)
         self.spec = spec
         _apply_env(environment(spec))
+        _encode_images_without_varlen()
         _read_weights_whole()
         report_stages()
         quant = QuantizationConfig(transformer_quant="NVFP4", layer_profile="h3_dit_vsa")
@@ -340,10 +376,10 @@ class Engine:
 
     def generate(self, ctx, *, prompt: str, width: int, height: int, frames: int, steps: int, seed: int,
                  output: Path, save: bool = True, pil_image=None, last_image=None, references=None,
-                 latents=None, audio_latents=None, progress=None, keep=None):
+                 latents=None, audio_latents=None, progress=None, keep=None, fast: bool = False):
         """One FastVideo request; a cancelled job interrupts it and raises Cancelled.
         `progress(stage, done, total)` hears its denoising steps and decoding (report_stages);
-        `keep(batch, fastvideo_args)` is handed the batch when its video decoding starts."""
+        `keep(batch, fastvideo_args)` is handed the batch when its video decoding starts; `fast` runs the prefix attention in NVFP4."""
         global _progress, _keep
         from fastvideo.api import GenerationRequest, InputConfig, OutputConfig, SamplingConfig
         request = GenerationRequest(
@@ -366,6 +402,8 @@ class Engine:
         watcher = threading.Thread(target=watch, name="h3-cancel", daemon=True)
         watcher.start()
         _progress, _keep = progress, keep
+        if fast:
+            os.environ[_FAST_PREFIX] = "1"
         try:
             return self.generator.generate(request)
         except RuntimeError:
@@ -373,6 +411,7 @@ class Engine:
             raise
         finally:
             _progress = _keep = None
+            os.environ.pop(_FAST_PREFIX, None)
             done.set()
 
     def video_vae(self):

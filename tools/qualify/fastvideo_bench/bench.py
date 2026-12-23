@@ -3,11 +3,14 @@
     bench.py list    --studio URL                          past h3-r2v jobs that can be replayed
     bench.py prepare --studio URL --data DIR --bench DIR JOB[:SEEDS] ...
     bench.py render  --server URL --bench DIR --variant NAME --seeds N
+    bench.py rest    --server URL --bench DIR --variant NAME
 
 `prepare` copies past h3-r2v jobs of the studio (request, seed, reference files) into the
 bench folder, so a variant renders what the owner really rendered. `render` posts them to a
 bench server, one at a time: a warm-up first, not kept, then each case with its own seed and
-the next ones (JOB:1 keeps to its own seed).
+the next ones (JOB:1 keeps to its own seed). `rest` renders rest_cases.json: every other H3
+path once (text, image, end image, LoRA, start frame, continuation, montage), on the
+references of the first prepared case and the first H3 LoRA of the studio.
 """
 
 import argparse
@@ -75,16 +78,62 @@ def prepare(args) -> None:
     print(f"{len(cases)} case(s) in {args.bench / 'cases.json'}")
 
 
-def render_one(server: str, params: dict) -> dict:
-    job = call(server + "/api/jobs", {"pipeline": "h3-r2v", "params": params})
+def render_one(server: str, params: dict, pipeline: str = "h3-r2v") -> dict:
+    job = call(server + "/api/jobs", {"pipeline": pipeline, "params": params})
     while job["status"] in ("queued", "running"):
         time.sleep(3)
         job = call(f"{server}/api/jobs/{job['id']}")
     return job
 
 
+def fill(value, known: dict):
+    """'@id' in a case is the first output of that earlier case, '@id:1' the next one (its last
+    frame); '@prompt', '@references' and '@lora' come from what was prepared."""
+    if isinstance(value, list):
+        return [fill(v, known) for v in value]
+    if isinstance(value, str) and value.startswith("@"):
+        name, _, n = value[1:].partition(":")
+        found = known[name]
+        return found[int(n or 0)] if name not in ("prompt", "references", "lora") else found
+    return value
+
+
+def rest(args) -> None:
+    today = args.variant == "current"
+    prepared = json.loads((args.bench / "cases.json").read_text())[0]["params"]
+    loras = call(args.server + "/api/loras")["h3"]
+    known = {"prompt": prepared["prompt"], "references": prepared["references"]}
+    if loras:
+        known["lora"] = [{"name": loras[0]["name"], "strength": 1}]
+    folder = args.bench / "rest" / args.variant
+    folder.mkdir(parents=True, exist_ok=True)
+    results = []
+    for case in json.loads((Path(__file__).parent / "rest_cases.json").read_text()):
+        if case.get("new_only") and today:
+            continue
+        entry = {"case": case["id"], "same_as": case.get("same_as", case["id"])}
+        try:
+            params = {k: fill(v, known) for k, v in case["params"].items()}
+        except KeyError as err:
+            entry.update(status="skipped", error=f"needs {err.args[0]}, which this run does not have")
+        else:
+            job = render_one(args.server, params, case["pipeline"])
+            entry.update(status=job["status"], error=job["error"], seconds=round(job["finished"] - job["started"], 1))
+            if job["status"] == "done":
+                known[case["id"]] = job["outputs"]
+                shutil.copyfile(on_disk(args.bench / "data", job["outputs"][0]), folder / f"{case['id']}.mp4")
+        results.append(entry)
+        print(f"{args.variant} {case['id']}: {entry['status']} {entry.get('seconds', '')} {entry['error'] or ''}", flush=True)
+        (args.bench / f"rest-{args.variant}.json").write_text(json.dumps(results, indent=2))
+    if any(r["status"] == "error" for r in results):
+        sys.exit(1)
+
+
 def render(args) -> None:
     cases = json.loads((args.bench / "cases.json").read_text())
+    if args.variant == "new-fp4":
+        for case in cases:
+            case["params"]["fast"] = True
     folder = args.bench / "clips" / args.variant
     folder.mkdir(parents=True, exist_ok=True)
     warm = render_one(args.server, cases[0]["params"])
@@ -113,19 +162,20 @@ def render(args) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, run in (("list", list_jobs), ("prepare", prepare), ("render", render)):
+    for name, run in (("list", list_jobs), ("prepare", prepare), ("render", render), ("rest", rest)):
         p = sub.add_parser(name)
         p.set_defaults(run=run)
-        if name != "render":
+        if name in ("list", "prepare"):
             p.add_argument("--studio", default="http://localhost:8090")
         if name == "prepare":
             p.add_argument("--data", type=Path, required=True)
             p.add_argument("jobs", nargs="+")
         if name != "list":
             p.add_argument("--bench", type=Path, required=True)
-        if name == "render":
+        if name in ("render", "rest"):
             p.add_argument("--server", required=True)
             p.add_argument("--variant", required=True)
+        if name == "render":
             p.add_argument("--seeds", type=int, default=2)
     args = parser.parse_args()
     args.run(args)

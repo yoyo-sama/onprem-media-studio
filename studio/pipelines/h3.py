@@ -42,7 +42,7 @@ from pathlib import Path
 
 from .. import loras as lora_files
 from ..files import media_kind
-from . import Pipeline, common, h3_continue, h3_lora, montage, register
+from . import Pipeline, common, h3_continue, h3_lora, h3_runtime, montage, register
 
 FPS = 24
 MIN_SECONDS, MAX_SECONDS = 5, 15
@@ -303,6 +303,7 @@ class H3TextToVideo(Pipeline):
 
     def _render(self, models, params, ctx, pil_image=None, last_image=None):
         model_dir = models[V2]
+        h3_runtime.supply_varlen()
         engine = _engine(ctx, model_dir, False, params["loras"])
         what = f"Rendering {params['width']}×{params['height']}, {params['frames']} frames"
         ctx.progress(0.1, what)
@@ -350,11 +351,16 @@ class H3ReferenceToVideo(Pipeline):
     models = [OMNIREF, UPSCALER]
 
     def validate(self, params, files):
-        out = _common(params, files, {"references", "image", "continue_from", "aspect", "preview", "pass1_megapixels"})
+        out = _common(params, files, {"references", "image", "continue_from", "aspect", "preview", "pass1_megapixels",
+                                       "fast"})
         out["references"] = _references(params, files)
         mp = params.get("pass1_megapixels", PASS1_MEGAPIXELS)
         if isinstance(mp, bool) or not isinstance(mp, (int, float)) or not PASS1_RANGE[0] <= mp <= PASS1_RANGE[1]:
             raise ValueError(f"pass1_megapixels must be a number from {PASS1_RANGE[0]} to {PASS1_RANGE[1]}")
+        # The references' attention in NVFP4: faster, and another picture for the same seed.
+        out["fast"] = params.get("fast", False)
+        if not isinstance(out["fast"], bool):
+            raise ValueError("fast must be true or false")
         # A start frame is frame 0 of the clip, not a reference: <Picture N> are the references.
         # FastVideo stretches it to the canvas, so the canvas follows it unless an aspect is sent.
         first = None
@@ -406,6 +412,7 @@ class H3ReferenceToVideo(Pipeline):
                 raise ValueError(f"The prompt cites <{label} {wrong[0]}> but only {sent} {kind} reference(s) were sent")
 
     def run(self, params, models, ctx):
+        h3_runtime.supply_varlen()
         if "continue_from" not in params:
             return self._render(models, params, ctx)
         h3_continue.install()
@@ -433,7 +440,7 @@ class H3ReferenceToVideo(Pipeline):
         w1, h1, preview = params["pass1_width"], params["pass1_height"], params["preview"]
         what = (f"{params['width']}×{params['height']}, {params['frames']} frames, {len(refs)} reference(s)"
                 + (", start frame" if start is not None else "")
-                + (", continuing a clip" if "continue_from" in params else ""))
+                + (", continuing a clip" if "continue_from" in params else "") + (", fast" if params["fast"] else ""))
         marks = [time.time()]
         path = _video_path(ctx)
         pass1 = f"Pass 1: {w1}×{h1}, {params['frames']} frames"
@@ -441,7 +448,7 @@ class H3ReferenceToVideo(Pipeline):
         with engine.overrides(latent_output=not preview):
             first = engine.generate(ctx, prompt=params["prompt"], width=w1, height=h1, frames=params["frames"],
                                     steps=terms["num_inference_steps"], seed=params["seed"], output=path,
-                                    save=preview, references=refs, pil_image=start,
+                                    save=preview, references=refs, pil_image=start, fast=params["fast"],
                                     progress=_steps(ctx, 0.1, 0.9 if preview else 0.5, pass1))
         marks.append(time.time())
         if preview:
@@ -460,7 +467,7 @@ class H3ReferenceToVideo(Pipeline):
                                      frames=params["frames"], steps=len(indices) - 1, seed=params["seed"],
                                      output=path, references=refs, pil_image=start, latents=latents, audio_latents=audio,
                                      progress=_steps(ctx, 0.6, 0.9, f"Pass 2 at {params['width']}×{params['height']}"),
-                                     keep=_keeper(path, params, params.get("continue_from")))
+                                     fast=params["fast"], keep=_keeper(path, params, params.get("continue_from")))
         marks.append(time.time())
         # Each pass includes FastVideo's text and reference encoding; pass 2 also the VAE
         # decoding and the MP4 (the first pass ends on latents).

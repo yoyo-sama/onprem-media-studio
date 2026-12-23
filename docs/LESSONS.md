@@ -406,6 +406,15 @@ French version: [fr/LESSONS.md](fr/LESSONS.md).
     cost +45 to 57 % (a continuing segment, with its 22-frame tail, costs about +90 % in pass 1);
     faces of 30–40 px in a far wide shot stay deformed, so the screenplay keeps faces large. One
     take had three dissolves in a segment, the other none: seed, not first-pass size.
+64. **Update FastVideo on a bench of real past renders, version against version.** Replaying the
+    owner's own `h3-r2v` jobs on the version of 2026-10-27 and that of 2026-12-22 gave the same bytes
+    in 20 % less time, which no reading of the changelog could promise. Three traps on the way:
+    FastVideo now passes `short_edge=` to the reference sizing we replace, so every r2v would have
+    failed; NVIDIA's torch 2.10 pre-release lacks a module the public 2.10.0 has, so an import check
+    on the PyPI wheel passed and the first bench did not (check inside the image, before stopping the
+    studio); and the AdaLN cache reads the weights past a LoRA on them, so it is off with a stack.
+    FP4 attention on the references saves 10 % more but changes the picture, and one fisherman of two
+    gained a hood: an option, off by default. (promaxgb10-95c7, 2026-12-23)
 
 ## 8. Front end (for the port in step 4)
 

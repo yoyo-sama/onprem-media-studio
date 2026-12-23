@@ -8,6 +8,9 @@
 #   bench.sh prepare JOB[:SEEDS]... copies these renders' requests and references into the bench folder
 #   bench.sh render [VARIANT..] STOPS the studio, renders, starts it again (also after an error)
 #   bench.sh compare            face report and contact sheets
+#   bench.sh rest               STOPS the studio, renders every other H3 path (text, image, end
+#                               image, LoRA, start frame, continuation, montage) on both versions
+#                               of FastVideo, compares them, starts the studio again
 #
 # The studio's image, repository, data and settings are never changed: renders go to $BENCH, the
 # models are mounted read-only, and both FastVideo versions run the same studio code (this clone's).
@@ -19,8 +22,6 @@ BENCH=${BENCH:-$HOME/fastvideo-bench}
 STUDIO=${STUDIO:-http://localhost:8090}
 PORT=${PORT:-8099}
 SEEDS=${SEEDS:-2}
-# FastVideo main of 2026-12-22.
-NEW_REF=${NEW_REF:-1b96b7ad978ad60377546a1fd3e1f069c14b0d58}
 NEW_IMAGE=studio:fastvideo-bench
 ZOO=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models
 
@@ -36,7 +37,7 @@ sys.exit(0 if not h["queue"] and not h["downloads"] else "The studio is busy: %s
 
 build() {
   idle
-  docker build -f "$REPO/docker/Dockerfile" --build-arg FASTVIDEO_REF="$NEW_REF" \
+  docker build -f "$REPO/docker/Dockerfile" ${NEW_REF:+--build-arg FASTVIDEO_REF="$NEW_REF"} \
     --build-arg STUDIO_COMMIT="$(git -C "$REPO" rev-parse HEAD)" -t "$NEW_IMAGE" "$REPO"
 }
 
@@ -59,23 +60,23 @@ fetch() {
 }
 
 variant() {
-  local name=$1 image=$NEW_IMAGE env=() ok=0
+  local name=$1 what=$2 image=$NEW_IMAGE serve=() ok=0
   case $name in
-    current) image=$(docker inspect studio --format '{{.Image}}') ;;
-    new)     env=(-e FASTVIDEO_H3_ADALN_CACHE=1) ;;
-    new-fp4) env=(-e FASTVIDEO_H3_ADALN_CACHE=1 -e FASTVIDEO_H3_VSA_PREFIX_DENSE_FP4=1) ;;
+    current) image=$(docker inspect studio --format '{{.Image}}'); serve=(--without-adaln-cache) ;;
+    new|new-fp4) ;;   # new-fp4: bench.py asks for "fast" renders
     *) echo "Unknown variant $name (current, new, new-fp4)" >&2; return 1 ;;
   esac
-  docker run -d --name fastvideo-bench --gpus all --ipc host -p "127.0.0.1:$PORT:8090" "${env[@]}" \
-    -v "$BENCH/data:/data" -v "$DATA/models:/data/models:ro" \
-    -v "$REPO/studio:/app/studio:ro" -v "$HERE:/bench:ro" "$image" python /bench/serve.py >/dev/null
+  docker run -d --name fastvideo-bench --gpus all --ipc host -p "127.0.0.1:$PORT:8090" \
+    -v "$BENCH/data:/data" -v "$DATA/models:/data/models:ro" -v "$DATA/loras:/data/loras:ro" \
+    -v "$REPO/studio:/app/studio:ro" -v "$HERE:/bench:ro" "$image" python /bench/serve.py "${serve[@]}" >/dev/null
   for _ in $(seq 60); do
     curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && break
     sleep 2
   done
-  python3 "$HERE/bench.py" render --server "http://127.0.0.1:$PORT" --bench "$BENCH" --variant "$name" --seeds "$SEEDS" || ok=1
-  docker logs fastvideo-bench > "$BENCH/log-$name.txt" 2>&1
-  grep -E '^(render|engine|bench):' "$BENCH/log-$name.txt" || true
+  local seeds=(); [ "$what" = rest ] || seeds=(--seeds "$SEEDS")
+  python3 "$HERE/bench.py" "$what" --server "http://127.0.0.1:$PORT" --bench "$BENCH" --variant "$name" "${seeds[@]}" || ok=1
+  docker logs fastvideo-bench > "$BENCH/log-$what-$name.txt" 2>&1
+  grep -E '^(render|engine|bench):' "$BENCH/log-$what-$name.txt" || true
   # The container writes as root: leave files the user can delete.
   docker exec fastvideo-bench chown -R "$(id -u):$(id -g)" /data/output /data/cache 2>/dev/null || true
   docker rm -f fastvideo-bench >/dev/null
@@ -87,16 +88,27 @@ restore() {
   docker start studio >/dev/null && echo "The studio is started again."
 }
 
-render() {
+take_the_gpu() {
   [ -f "$BENCH/cases.json" ] || { echo "Run prepare first." >&2; exit 1; }
   check   # never stop the studio for a FastVideo that does not even import
   DATA=$(studio_data)
   idle
   trap restore EXIT
   docker stop studio >/dev/null   # its engines and the bench's do not fit together
+}
+
+render() {
+  take_the_gpu
   for name in "${@:-current new new-fp4}"; do
-    for v in $name; do variant "$v" || echo "$v failed, see $BENCH/log-$v.txt"; done
+    for v in $name; do variant "$v" render || echo "$v failed, see $BENCH/log-render-$v.txt"; done
   done
+}
+
+rest() {
+  take_the_gpu
+  for v in current new; do variant "$v" rest || echo "$v failed, see $BENCH/log-rest-$v.txt"; done
+  docker run --rm --user "$(id -u):$(id -g)" -v "$BENCH:/out" -v "$HERE:/bench:ro" "$NEW_IMAGE" \
+    python /bench/same.py /out
 }
 
 compare() {
@@ -108,7 +120,7 @@ compare() {
 
 command=${1:-}; shift || true
 case $command in
-  build|check|prepare|render|compare) "$command" "$@" ;;
+  build|check|prepare|render|compare|rest) "$command" "$@" ;;
   list) python3 "$HERE/bench.py" list --studio "$STUDIO" ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac

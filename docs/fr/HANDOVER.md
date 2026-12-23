@@ -280,7 +280,8 @@ techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent 
     `h3_runtime.report_stages` (`MiniMaxH3DenoisingStage`, `MiniMaxH3VideoDecodingStage`),
     l'appel `scheduler.step` par pas, et le code de préparation des latents corrigé par
     `h3_continue.py` et `h3_start_frame.py` ; garder la règle de ne jamais agrandir les
-    références.
+    références ; lancer `tools/qualify/fastvideo_bench/bench.sh` (`check`, `render`, `rest`) avant et
+    après (LESSONS n° 64).
 11. **Mesurer, pas deviner** : chaque changement de vitesse vient d'un script de banc dans
     `tools/qualify/` (`load_speed.sh`, `render_speed.sh`, `qwen_fast_bench.sh`, `moss_bench.py`,
     `run_upscale.py`). Un banc lancé par `docker exec -i studio python - < script` n'apparaît que
@@ -357,6 +358,7 @@ techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent 
 | #56 | 2026-11-22 | Le segment 1 d'un plan-séquence sur une première image voit les références de sujet (`h3-r2v` + image de départ tenue 22 images) ; références écartées renumérotées dans les prompts |
 | #57 | 2026-11-25 | Cette passation mise à jour sur `main` 756bc78 |
 | #58 | 2026-11-25 | Chaîne du plan-séquence mise en file entière sur le serveur (se termine page fermée) ; au-delà de 15 s, Text2Video, Image2Video et Vidéo à partir de références deviennent un plan-séquence ; chevauchement latent compté dans les durées ; apparence des sujets écrite par le découpage sans référence ; phrase d'alignement une seule fois en Image2Video. Deux rendus de contrôle page fermée sur 95c7 |
+| (cette PR) | 2026-12 | FastVideo du 2026-12-22 avec son cache AdaLN (mêmes vidéos r2v, 20 % de temps en moins), « Vitesse : Rapide (FP4) » sur la Vidéo à partir de références, désactivée par défaut ; banc dans `tools/qualify/fastvideo_bench/` |
 
 ## 10. Points ouverts
 

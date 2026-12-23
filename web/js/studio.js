@@ -107,6 +107,7 @@ function updateModelLabel() {
   $("modelLabel").textContent = wf ? t(wf.label) : "—";
   showModelNotice($("modelNotice"), F.workflowEngines(wf));
   $("mossModeWrap").hidden = wf?.engine !== "moss-image";
+  $("r2vSpeedWrap").hidden = wf?.id !== "h3_r2v";
   // The last frame (FL2VA) belongs to H3 image to video.
   $("lastImageWrap").hidden = wf?.id !== "h3_i2v";
   if ($("lastImageWrap").hidden) $("lastImageInput").value = "";
@@ -563,7 +564,8 @@ async function generateR2V(seed) {
   const prompt = await F.r2vPrompt(entries, F.brief());
   const references = await Promise.all(entries.map(e => F.imageRef(e.item)));
   const duration = F.formDuration();
-  detach(runJob("h3-r2v", { prompt, duration, seed, loras: F.formLoras(), aspect: $("ratioSelect").value, references }, {
+  detach(runJob("h3-r2v", { prompt, duration, seed, loras: F.formLoras(), aspect: $("ratioSelect").value, references,
+    ...(F.formFast() ? { fast: true } : {}) }, {
     origin: "reference2video", label: ["Video from references (MiniMax H3)"],
     sub: ["{info} · seed {seed}", { info: `${duration} s · ${references.length} ref.`, seed }] }));
 }

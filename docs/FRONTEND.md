@@ -83,7 +83,9 @@ The rules of 1.4 still hold; [LESSONS.md](LESSONS.md) gives the reasons.
   sheet from the brief", "✨ Sheet" on a character photo), one job each, no approval. The prompt
   is built by `F.r2vPrompt`, the same function as the assistant's card. The sheet layout picker
   and the style menu, which only served the removed sheets, are gone; the Canvas keeps its
-  Reference2Video card on two sheets.
+  Reference2Video card on two sheets. Its "Speed" menu is Exact by default; "Fast (FP4)" sends
+  `fast` ([H3.md](H3.md#precision)), also to every segment made from the references when the video
+  is over 15 s. No other pipeline, card or Canvas node offers it.
 - **The brief belongs to the user.** Examples are placeholders, never values; an empty brief
   starts nothing.
 - **"→ Use as input" follows the pipeline on screen** (images and clips, gallery card or
