@@ -3,6 +3,7 @@
 # its dense FP4 prefix attention, on past h3-r2v renders of the studio (docs/H3.md).
 #
 #   bench.sh build              builds the image studio:fastvideo-bench; the studio keeps running
+#   bench.sh check              imports the new FastVideo in its image, renders nothing
 #   bench.sh list               past renders that can be replayed
 #   bench.sh prepare JOB[:SEEDS]... copies these renders' requests and references into the bench folder
 #   bench.sh render [VARIANT..] STOPS the studio, renders, starts it again (also after an error)
@@ -37,6 +38,11 @@ build() {
   idle
   docker build -f "$REPO/docker/Dockerfile" --build-arg FASTVIDEO_REF="$NEW_REF" \
     --build-arg STUDIO_COMMIT="$(git -C "$REPO" rev-parse HEAD)" -t "$NEW_IMAGE" "$REPO"
+}
+
+check() {
+  docker run --rm --gpus all -v "$REPO/studio:/app/studio:ro" -v "$HERE:/bench:ro" "$NEW_IMAGE" \
+    python /bench/serve.py --check
 }
 
 prepare() {
@@ -83,7 +89,7 @@ restore() {
 
 render() {
   [ -f "$BENCH/cases.json" ] || { echo "Run prepare first." >&2; exit 1; }
-  docker image inspect "$NEW_IMAGE" >/dev/null
+  check   # never stop the studio for a FastVideo that does not even import
   DATA=$(studio_data)
   idle
   trap restore EXIT
@@ -102,7 +108,7 @@ compare() {
 
 command=${1:-}; shift || true
 case $command in
-  build|prepare|render|compare) "$command" "$@" ;;
+  build|check|prepare|render|compare) "$command" "$@" ;;
   list) python3 "$HERE/bench.py" list --studio "$STUDIO" ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac
