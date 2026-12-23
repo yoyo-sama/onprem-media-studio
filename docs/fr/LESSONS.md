@@ -464,7 +464,7 @@ Version anglaise (de référence) : [../LESSONS.md](../LESSONS.md).
     torch de NVIDIA n'a pas un module que le 2.10.0 public possède, donc la vérification des imports
     sur la roue PyPI passait et le premier banc non (vérifier dans l'image, avant d'arrêter le
     studio) ; et le cache AdaLN lit les poids en contournant une LoRA posée dessus, il est donc coupé
-    avec une pile. L'attention FP4 sur les références gagne encore 10 % mais change l'image, et un
+    avec une pile. L'attention FP4 sur les références gagne encore 6 à 16 % mais change l'image, et un
     pêcheur sur deux a gagné une capuche : une option, désactivée par défaut. (promaxgb10-95c7,
     2026-12-23)
 

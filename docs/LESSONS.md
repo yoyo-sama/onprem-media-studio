@@ -413,7 +413,7 @@ French version: [fr/LESSONS.md](fr/LESSONS.md).
     failed; NVIDIA's torch 2.10 pre-release lacks a module the public 2.10.0 has, so an import check
     on the PyPI wheel passed and the first bench did not (check inside the image, before stopping the
     studio); and the AdaLN cache reads the weights past a LoRA on them, so it is off with a stack.
-    FP4 attention on the references saves 10 % more but changes the picture, and one fisherman of two
+    FP4 attention on the references saves 6 to 16 % more but changes the picture, and one fisherman of two
     gained a hood: an option, off by default. (promaxgb10-95c7, 2026-12-23)
 
 ## 8. Front end (for the port in step 4)

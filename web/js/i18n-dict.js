@@ -262,10 +262,10 @@ export const DICT = {
     es: "Rápida (FP4)",
     de: "Schnell (FP4)",
   },
-  "Fast renders about 10 % sooner, but the picture changes for the same seed, and references may be followed less closely.": {
-    fr: "Rapide rend environ 10 % plus vite, mais l'image change pour la même seed, et les références peuvent être suivies moins fidèlement.",
-    es: "Rápida genera un 10 % antes aproximadamente, pero la imagen cambia con la misma semilla y las referencias pueden seguirse con menos fidelidad.",
-    de: "Schnell rendert etwa 10 % schneller, aber das Bild ändert sich beim selben Seed, und Referenzen werden womöglich weniger genau befolgt.",
+  "Fast renders 6 to 16 % sooner, but the picture changes for the same seed, and references may be followed less closely.": {
+    fr: "Rapide prend 6 à 16 % de temps en moins, mais l'image change pour la même seed, et les références peuvent être suivies moins fidèlement.",
+    es: "Rápida tarda entre un 6 y un 16 % menos, pero la imagen cambia con la misma semilla y las referencias pueden seguirse con menos fidelidad.",
+    de: "Schnell braucht 6 bis 16 % weniger Zeit, aber das Bild ändert sich beim selben Seed, und Referenzen werden womöglich weniger genau befolgt.",
   },
   "Preview (4 steps)": {
     fr: "Aperçu (4 étapes)",

@@ -365,6 +365,8 @@ techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent 
 Rien de ce qui suit n'a été demandé pour maintenant ; chaque point attend le propriétaire.
 
 **Vérifications sur GB10, jamais faites**
+- FastVideo du 2026-12-22 : chaque chemin H3 a donné les mêmes images et le même son que la version
+  précédente, sauf les rendus avec une LoRA, propres mais non comparés ([H3.md](H3.md#précision)).
 - r2v avec références clip et son (PR #11) : jamais rendu sur un GB10.
 - Barre d'avancement H3 (PR #30, fusionnée avant tout rendu GPU) : confirmer qu'elle avance pas
   à pas sur un rendu H3.

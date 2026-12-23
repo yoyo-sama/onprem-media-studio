@@ -339,8 +339,8 @@ The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 58 technical le
 Nothing below was asked to be done now; each waits for the owner.
 
 **Checks on a GB10, never done**
-- FastVideo of 2026-12-22: only `h3-r2v` on references alone was rendered. Text, image, FL2VA, LoRA,
-  start frame, `continue_from` and `video-stitch` remain (`bench.sh rest`).
+- FastVideo of 2026-12-22: every H3 path gave the same frames and sound as the previous version,
+  except renders with a LoRA, clean but not compared with it ([H3.md](H3.md#precision)).
 - r2v with clip and sound references (PR #11): never rendered on a GB10.
 - H3 progress bar (PR #30, merged before any GPU render): confirm that it moves step by step on
   an H3 render.
