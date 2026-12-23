@@ -3,8 +3,8 @@
 Version anglaise : [../HANDOVER.md](../HANDOVER.md).
 
 Cette page permet à quelqu'un (une personne ou un modèle d'IA) de reprendre le développement
-d'OnPrem Media Studio sans contexte préalable. C'est un instantané du **2026-11-25, `main` après
-la PR #58** (`9ff92e0`, puis la mise à jour précédente de cette page, PR #57). Elle résume les
+d'OnPrem Media Studio sans contexte préalable. C'est un instantané du **2026-12-23, `main` après
+la PR #63** (`50611ac`) et la PR #64. Elle résume les
 documents de référence et y renvoie ; en cas de désaccord, le code et les documents de référence
 l'emportent. À lire ensuite, dans cet ordre : [AGENTS.md](../../AGENTS.md),
 [ARCHITECTURE.md](ARCHITECTURE.md), [LESSONS.md](LESSONS.md),
@@ -30,7 +30,7 @@ fixés par le propriétaire du projet (GitHub `yoyo-sama`) le 2026-10-29 :
   vidéos d'une minute ou plus où les sujets (visage, cheveux, morphologie, vêtements) et la scène
   restent les mêmes du début à la fin, avec le moins d'interaction possible (brief → durée → un
   clic, aucune étape de validation), § 4.
-- **Les leçons de la 1.4 sont reprises** ([LESSONS.md](LESSONS.md), 58 entrées aujourd'hui).
+- **Les leçons de la 1.4 sont reprises** ([LESSONS.md](LESSONS.md), 65 entrées aujourd'hui).
 - **Cibles** : DGX OS sur GB10 (ARM64, mémoire unifiée) d'abord, en Docker. Ubuntu ensuite.
   Omarchy et Windows 11 (x86 et ARM64) plus tard. Bare metal plus tard (voir § 10).
 - **Le nom du produit doit rester facile à changer** : il n'existe que dans `studio/config.py`
@@ -54,7 +54,7 @@ Un second service compose, `updater`, fait la mise à jour depuis l'interface. D
 | Serveur | FastAPI (`studio/main.py`), file de jobs `studio/jobs.py` (historique dans `data/jobs.json`) |
 | Moteurs image | Hugging Face diffusers 0.42.1, poids officiels (`studio/pipelines/krea2.py`, `qwen.py`, `moss.py`, chargement des LoRA dans `image_lora.py`) |
 | Moteurs vidéo | FastVideo (commit épinglé dans `docker/Dockerfile`) pour MiniMax H3 (`h3.py`, `h3_runtime.py`, `h3_upscaler.py`, `h3_lora.py`), plus deux correctifs de la préparation des latents de FastVideo pour le plan-séquence : `h3_continue.py` (un clip prolonge les 7 derniers latents vidéo du précédent) et `h3_start_frame.py` (une image de départ tenue 22 images dans un rendu Ref2VA) |
-| Montage | `studio/pipelines/montage.py` : `video-concat`, `image-grid`, `video-frames` sur le fil CPU, `video-stitch` sur le GPU (un plan décodé une seule fois depuis ses latents, son à -18 LUFS) |
+| Montage | `studio/pipelines/montage.py` : `video-concat`, `image-grid`, `video-frames` sur le fil CPU, `video-stitch` sur le fil GPU (un plan coupé dans ses clips, son à -18 LUFS ; ne décode que les clips d'une version plus ancienne) |
 | LLM | llama.cpp `llama-server` b11982 compilé pour sm_121, Gemma 4 26B-A4B GGUF + mmproj (`studio/llm.py`) |
 | Téléchargement des modèles | `huggingface_hub`, fichier par fichier, marqueur `.complete`, `revision` épinglée par entrée du catalogue (`studio/models.py`, `studio/catalog.json`) |
 | Compilateurs de prompt | Le moteur JavaScript de la 1.4 porté en anglais, dans l'interface (`web/js/prompts.js`) ; le backend ne fait que l'inférence et reçoit des prompts finaux (ADR 0001) |
@@ -82,7 +82,7 @@ Hugging Face de son rendu qualifié.
 | `h3-r2v` | Références (≤ 9 images, 3 clips, 3 sons) vers vidéo, deux passes ; prend aussi `image` (une image de départ, tenue) ou `continue_from` (le clip qu'il prolonge) pour le plan-séquence | FastH3 OmniRef NVFP4 (`fasth3-omniref-nvfp4`) + upscaler latent (`h3-latent-upscaler`, Apache-2.0) | comme ci-dessus | gb10-demo, 2026-10-30 ; `continue_from` le 2026-11-20 et l'image de départ tenue le 2026-11-22 sur promaxgb10-95c7 |
 | `upscale-2x` | Image ou vidéo ×2 depuis la galerie | SPAN 2xNomosUni (`span-2x-nomosuni`) via spandrel | CC BY 4.0 (crédité dans `NOTICE`) | gb10-demo, 2026-11-06 |
 | (LLM) | Enrichissement des prompts, découpage du plan-séquence, description d'images, chat de l'assistant | Gemma 4 26B-A4B Q4_0 (`gemma4-26b-a4b`) | Apache-2.0 | 2026-11-07 (amendement de l'ADR 0001) |
-| `video-stitch` | Un plan-séquence : clips qui se prolongent décodés une seule fois depuis leurs latents, coupes telles quelles, son à -18 LUFS | le VAE vidéo d'OmniRef (`fasth3-omniref-nvfp4`) | comme H3 | promaxgb10-95c7, par script puis depuis l'interface, 2026-11-20 |
+| `video-stitch` | Un plan-séquence : clips qui se prolongent coupés là où ils se rejoignent, sans second décodage (PR #64), coupes telles quelles, son à -18 LUFS | le VAE vidéo d'OmniRef (`fasth3-omniref-nvfp4`) | comme H3 | promaxgb10-95c7, par script puis depuis l'interface, 2026-11-20, avec un second décodage ; sans lui : pas encore rendu |
 | `video-concat`, `image-grid`, `video-frames` | Montage sur le fil CPU (ffmpeg, Pillow) | aucun | — | — |
 
 **Abandonnés, et pourquoi** (ne pas les reprendre sans demande du propriétaire) :
@@ -155,8 +155,8 @@ du 2026-11-14 au 22 :
    **aucune référence de décor** (une image de lieu y ancre le personnage) ; les segments qui
    envoient moins de références renumérotent leurs `<Subject N>` et écrivent une référence
    écartée sous forme de sa description.
-4. Le plan-séquence se termine par `video-stitch` : clips continus décodés une seule fois, coupes
-   telles quelles, -18 LUFS, fondus de 25 ms, limiteur de crête vraie.
+4. Le plan-séquence se termine par `video-stitch` : clips continus coupés là où ils se rejoignent,
+   coupes telles quelles, -18 LUFS, fondus de 25 ms, limiteur de crête vraie.
 
 Mesuré sur promaxgb10-95c7 : un segment `h3-r2v` de 10 s prend environ 4–5 min avec une
 référence et jusqu'à 9 min avec quatre ; un plan-séquence de trois scènes de 30–40 s prend 23 à
@@ -216,7 +216,7 @@ l'autre : chemins, utilisateurs, état.**
 | Machine | Utilisateur | Rôle |
 |---|---|---|
 | `gb10-demo` | `spark` | Première machine de test de la 2.0 (qualifications du 2026-10-30, agrandissement ×2). Manquait de disque le 2026-10-30. Plus utilisée depuis mi-novembre. |
-| `promaxgb10-95c7` | `spark` | La machine du propriétaire avec l'installation Docker (dépôt `/home/spark/onprem-media-studio`, conteneur `studio`). Tous les rendus depuis le 2026-11-07. **Tourne sur `main` 9ff92e0**, reconstruite le 2026-11-25 à 22:42 UTC après la PR #58 (file vide, santé OK). Accessible par Remote Control, que le propriétaire active depuis Claude Desktop. Contient `control-tests/` (les rendus de contrôle des PR #55/#56/#58, rapports `inspection*.md`) : ne supprimer que sur parole du propriétaire. Contient aussi ~200 Go de modèles ComfyUI d'un autre outil dans `~/.zcode` : pas à nous, ne pas y toucher. |
+| `promaxgb10-95c7` | `spark` | La machine du propriétaire avec l'installation Docker (dépôt `/home/spark/onprem-media-studio`, conteneur `studio`). Tous les rendus depuis le 2026-11-07. **Tourne sur `main` 50611ac** depuis le 2026-12-23, après la PR #63 ; image de retour : `studio:before-pr63`. Accessible par Remote Control, que le propriétaire active depuis Claude Desktop. Contient `control-tests/` (les rendus de contrôle des PR #55/#56/#58, rapports `inspection*.md`) : ne supprimer que sur parole du propriétaire. Contient aussi ~200 Go de modèles ComfyUI d'un autre outil dans `~/.zcode` : pas à nous, ne pas y toucher. |
 | `promaxgb10-6c5f` | `sparks` | Héberge la **1.4** (ComfyUI, `comfyui-nvidia`, open-webui, spark-control-center). Pas une machine de test de la 2.0. |
 
 Travailler sur promaxgb10-95c7 :
@@ -245,7 +245,7 @@ distantes dans l'interface de GitHub.
 
 ## 7. Règles apprises (au-delà de LESSONS.md)
 
-Les règles permanentes du propriétaire sont dans [AGENTS.md](../../AGENTS.md) ; les 58 leçons
+Les règles permanentes du propriétaire sont dans [AGENTS.md](../../AGENTS.md) ; les 65 leçons
 techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent :
 
 1. **Aucun modèle non qualifié dans le catalogue.** Une entrée est ajoutée en
@@ -358,13 +358,18 @@ techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent 
 | #56 | 2026-11-22 | Le segment 1 d'un plan-séquence sur une première image voit les références de sujet (`h3-r2v` + image de départ tenue 22 images) ; références écartées renumérotées dans les prompts |
 | #57 | 2026-11-25 | Cette passation mise à jour sur `main` 756bc78 |
 | #58 | 2026-11-25 | Chaîne du plan-séquence mise en file entière sur le serveur (se termine page fermée) ; au-delà de 15 s, Text2Video, Image2Video et Vidéo à partir de références deviennent un plan-séquence ; chevauchement latent compté dans les durées ; apparence des sujets écrite par le découpage sans référence ; phrase d'alignement une seule fois en Image2Video. Deux rendus de contrôle page fermée sur 95c7 |
-| (cette PR) | 2026-12 | FastVideo du 2026-12-22 avec son cache AdaLN (mêmes vidéos r2v, 20 % de temps en moins), « Vitesse : Rapide (FP4) » sur la Vidéo à partir de références, désactivée par défaut ; banc dans `tools/qualify/fastvideo_bench/` |
+| #59 à #62 | 2026-11-26 → 27 | Garde-fous de cohérence dans chaque prompt H3, planches décrites une fois, accessoires seulement dans les segments qui les nomment (#60) ; un segment n'envoie que les planches des personnages qu'il nomme (#61) ; première passe Ref2VA à 0,6 MP, pour les visages (#62) ; passation (#59) |
+| #63 | 2026-12-23 | FastVideo du 2026-12-22 avec son cache AdaLN (mêmes vidéos r2v, 20 % de temps en moins), « Vitesse : Rapide (FP4) » sur la Vidéo à partir de références, désactivée par défaut ; banc dans `tools/qualify/fastvideo_bench/` |
+| #64 | 2026-12-23 | Plan-séquence sans second décodage : un clip continu est décodé à la suite du précédent, `video-stitch` ne fait que couper ; clips H3 écrits presque sans perte |
 
 ## 10. Points ouverts
 
 Rien de ce qui suit n'a été demandé pour maintenant ; chaque point attend le propriétaire.
 
 **Vérifications sur GB10, jamais faites**
+- Plan-séquence sans second décodage (PR #64) : comparer une prise aux mêmes clips décodés d'un seul
+  tenant, et regarder le raccord après un premier segment venu du texte ou d'une première image (autre
+  décodeur).
 - FastVideo du 2026-12-22 : chaque chemin H3 a donné les mêmes images et le même son que la version
   précédente, sauf les rendus avec une LoRA, propres mais non comparés ([H3.md](H3.md#précision)).
 - r2v avec références clip et son (PR #11) : jamais rendu sur un GB10.

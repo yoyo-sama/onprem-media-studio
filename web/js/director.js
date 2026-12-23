@@ -736,7 +736,7 @@ function segmentJob(s, i) {
   seg.start = null;
   // A continuous segment with sheets: H3 Ref2VA on the subjects' sheets (and the setting's),
   // continuing the previous clip in latent space. No start image, no join to check: the clip
-  // carries on from the previous one's last second, and the take is decoded in one go.
+  // carries on from the previous one's last second, and the take is cut where the clips meet.
   if (latentLink(i)) {
     const prev = clipOf(before);
     if (!prev) throw noLink();
@@ -1099,7 +1099,7 @@ async function assembleRelay() {
   $("relayAssembleBtn").disabled = true;
   try {
     log("req", "Relay: assembling the sequence…");
-    // video-stitch: the segments joined by latent continuation are decoded in one go (their
+    // video-stitch: the segments joined by latent continuation are cut where they meet (their
     // joins carry on), the others are cuts; the sound of every clip, at one loudness.
     const refs = r.segments.map(seg => seg.ref);
     const ref = out(await runJob("video-stitch", { clips: refs }, { origin: "relay", label: ["Relay · sequence"],

@@ -613,3 +613,20 @@ no cut, the apple only from the segment where she picks it, two hands, the outfi
 anime sheet (one Riko, no collage) and on a realistic multi-view sheet (one woman, true to the
 sheet, no view pasted in). Every prompt carried both guards. Single clips came out quiet
 (−33.6 and −49 LUFS, against −18 for a stitched take): not a drift, left for later.
+
+## No second decoding (2026-12-23)
+
+`video-stitch` decoded the whole take again although every segment had been decoded for its own
+MP4: 245 s for a 47 s take of about 2,000 s. H3's video decoder has a short memory: it works by
+chunks of 7 latents taken every 5, each giving 17 frames whose first 5 are blended with the chunk
+before. A continuing segment is now decoded with the previous segment's last 7 latents in place of
+its own first 7, which only redo them: from its second chunk on (frame 17), its frames are the ones
+the single decoding of the take gives. The take is cut out of the segments' MP4s, each segment but
+the last without its final 5 frames, each continuing one without its first 17. Checked on
+FastVideo's own decoder class with small random weights, on a CPU: the same pixels to the bit,
+with and without spatial tiles. Segments rendered before this change are still decoded once more.
+
+What changes besides the time: a continuing segment's own clip opens on the previous one's end
+instead of its redone version, and a take's first segment, when it comes from FastH3 V2 (text or
+first frame), keeps the pixels of V2's decoder where the OmniRef NVFP4 decoder used to redraw it.
+Not rendered on a GB10 yet: the join after a V2 segment is the one to look at.

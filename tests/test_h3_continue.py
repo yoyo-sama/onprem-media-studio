@@ -1,6 +1,6 @@
 """Latent continuation (h3_continue, h3-r2v continue_from, video-stitch) without a GPU:
 the latent arithmetic, the metadata a clip keeps, the parameters of a continuing clip,
-the stitched take's sound in step with its image (real ffmpeg, the decoding replaced),
+the frames a take is cut from, its sound in step with its image (real ffmpeg),
 and FastVideo's latent preparation patch on stand-in modules (torch only)."""
 
 import json
@@ -10,6 +10,7 @@ import sys
 from contextlib import contextmanager
 from types import ModuleType, SimpleNamespace
 
+import numpy as np
 import pytest
 
 from studio.pipelines import h3, h3_continue
@@ -18,6 +19,7 @@ from studio.pipelines.montage import loudness, probe
 from .test_h3 import calls, client, engines  # noqa: F401 (fixtures)
 from .test_image_pipelines import rejected, run, upload
 
+master = h3._master  # the real one: the engines fixture replaces it
 ffmpeg_needed = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
 
 
@@ -49,9 +51,36 @@ def test_links_and_runs():
     assert h3_continue.runs([False, False]) == [[0], [1], [2]]
 
 
-def write_latents(video, width=1280, height=736, latents=72, continues=None):
+def decoded(latents):
+    """What each frame of H3's chunked decoding is made of: every chunk reads 7 latents, 5 after
+    the chunk before, and gives 17 frames, the first 5 blended with the chunk before; the last
+    chunk gives 5 more (AutoencoderKLMiniMaxH3._decode_chunks)."""
+    frames, before = [], None
+    for at in range(0, len(latents) - 2, 5):
+        chunk = tuple(latents[at:at + 7])
+        frames += [(chunk, n, before if n < 5 else None) for n in range(17)]
+        before = chunk
+    return frames + [(before, 17 + n, None) for n in range(5)]
+
+
+@pytest.mark.parametrize("counts", [[72, 72], [37, 37, 37], [72, 37, 107, 52]])
+def test_the_cut_clips_are_the_take_decoded_at_once(counts):
+    """Each continuing clip decoded with the previous clip's tail in place of its own first
+    latents, then cut: the same chunks and blends as one decode of the stitched latents."""
+    clips = [[(k, n) for n in range(count)] for k, count in enumerate(counts)]
+    whole = clips[0] + [x for c in clips[1:] for x in c[7:]]
+    shown = [clips[0]] + [before[-7:] + c[7:] for before, c in zip(clips, clips[1:])]
+    spans = h3_continue.cuts(counts)
+    take = [f for c, (start, end) in zip(shown, spans) for f in decoded(c)[start:end]]
+    assert take == decoded(whole)
+    assert len(take) == h3_continue.frames_of(h3_continue.stitched_latents(counts))
+
+
+def write_latents(video, width=1280, height=736, latents=72, continues=None, ready=True):
     """A clip's latents file as far as read_meta sees it: the safetensors header."""
     meta = {"width": str(width), "height": str(height), "latents": str(latents)}
+    if ready:
+        meta["ready"] = "1"
     if continues:
         meta["continues"] = continues
     head = json.dumps({"__metadata__": meta}).encode()
@@ -64,7 +93,9 @@ def test_read_meta(tmp_path):
     write_latents(video, continues="outputs/h3-r2v/a.mp4")
     assert h3_continue.latents_path(video).name == "20261120-x.latents.safetensors"
     assert h3_continue.read_meta(video) == {"width": 1280, "height": 736, "latents": 72,
-                                             "continues": "outputs/h3-r2v/a.mp4"}
+                                             "continues": "outputs/h3-r2v/a.mp4", "ready": True}
+    write_latents(video, ready=False)
+    assert h3_continue.read_meta(video)["ready"] is False  # kept by an older version
 
 
 # ── h3-r2v continue_from ─────────────────────────────────────────────────────
@@ -133,19 +164,59 @@ def clip(path, color, frames, freq=440, gain_db=-20):
                    check=True)
 
 
+def grays(path):
+    """The mean gray of each frame."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=1:1:flags=area,format=gray",
+                          "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+    return list(raw)
+
+
 @ffmpeg_needed
-def test_stitch_decodes_a_run_once_and_keeps_the_sound_in_step(client, engines, settings, monkeypatch):
-    """Clips a → b continue each other (one decode), c is a cut. The take has the run's frames
-    (124 + 102) then c's (124), and each continuing clip's sound starts 22 frames in."""
+def test_stitch_cuts_the_clips_without_decoding(client, engines, settings):
+    """a → b → c continue each other. Every clip's frames carry their number as a gray: the take
+    is a's frames 0-118, b's 17-118, c's 17-123."""
+    out = settings.output_dir / "h3-r2v"
+    out.mkdir(parents=True)
+    ctx = SimpleNamespace(check=lambda: None)
+    for name, before in (("a", None), ("b", "a"), ("c", "b")):
+        clip(out / f"{name}.mp4", "red", 124)
+        master(out / f"{name}.mp4", [np.full((96, 128, 3), 2 * n, np.uint8) for n in range(124)], ctx)
+        write_latents(out / f"{name}.mp4", 128, 96, 37, before and f"outputs/h3-r2v/{before}.mp4")
+    job = run(client, "video-stitch", {"clips": [f"outputs/h3-r2v/{n}.mp4" for n in "abc"]})
+    path = settings.output_dir / job["outputs"][0].removeprefix("outputs/")
+    want = [*range(119), *range(17, 119), *range(17, 124)]
+    got = grays(path)
+    assert len(got) == len(want) == 124 + 102 + 102
+    assert max(abs(g - 2 * n) for g, n in zip(got, want)) <= 1
+    assert abs(loudness(path)[1] - len(want) / 24) < 0.06
+    assert not engines["engines"]
+
+
+@ffmpeg_needed
+def test_the_master_keeps_the_sound_and_every_frame(tmp_path):
+    path = tmp_path / "a.mp4"
+    clip(path, "red", 48)
+    before = loudness(path)
+    master(path, [np.full((96, 128, 3), 4 * n, np.uint8) for n in range(48)], SimpleNamespace(check=lambda: None))
+    assert max(abs(g - 4 * n) for n, g in enumerate(grays(path))) <= 1
+    assert probe(path)["frames"] == 48 and loudness(path) == before
+    assert [p.name for p in tmp_path.iterdir()] == ["a.mp4"]
+
+
+@ffmpeg_needed
+def test_stitch_decodes_a_run_of_older_clips_and_keeps_the_sound_in_step(client, engines, settings, monkeypatch):
+    """Clips a → b continue each other, a kept by an older version (one decode), c is a cut. The
+    take has the run's frames (124 + 102) then c's (124), and each continuing clip's sound starts
+    22 frames in."""
     out = settings.output_dir / "h3-r2v"
     for name, color in (("a", "red"), ("b", "green"), ("c", "blue")):
         clip(out / f"{name}.mp4", color, 124)
-    write_latents(out / "a.mp4", 128, 96, 37)
+    write_latents(out / "a.mp4", 128, 96, 37, ready=False)
     write_latents(out / "b.mp4", 128, 96, 37, "outputs/h3-r2v/a.mp4")
-    decoded = []
+    runs = []
 
     def decode_run(self, paths, metas, base, ctx, models):
-        decoded.append([p.name for p in paths])
+        runs.append([p.name for p in paths])
         video = base.with_suffix(".mp4")
         clip(video, "yellow", h3_continue.frames_of(h3_continue.stitched_latents([m["latents"] for m in metas])))
         return video
@@ -153,7 +224,7 @@ def test_stitch_decodes_a_run_once_and_keeps_the_sound_in_step(client, engines, 
     clips = [f"outputs/h3-r2v/{n}.mp4" for n in "abc"]
     job = run(client, "video-stitch", {"clips": clips})
     assert job["params"]["links"] == [True, False]
-    assert decoded == [["a.mp4", "b.mp4"]]
+    assert runs == [["a.mp4", "b.mp4"]]
     path = settings.output_dir / job["outputs"][0].removeprefix("outputs/")
     info = probe(path)
     assert info["audio"] and abs(info["frames"] - (124 + 102 + 124)) <= 1, info
@@ -269,6 +340,15 @@ def test_the_tail_takes_the_time_of_the_target_first_frames(monkeypatch):
     assert torch.equal(pos[layout.audio_indices], plain.position_ids[plain.audio_indices])
     assert torch.equal(pos[layout.video_indices[4:12]], pos[target[:8]])  # tail frames 0, 1
     assert torch.equal(pos[layout.video_indices[:4]], plain.position_ids[plain.video_indices[:4]])
+    # Before the decoding: the tail, clean, in place of the target rows that redo it.
+    with h3_continue.tail(tail + 5, seed=3), pytest.raises(ValueError):
+        h3_continue.show_tail(batch, None)  # a tail of another size than the target
+    small = torch.full((1, 16, 2, 4, 4), 5.0)
+    with h3_continue.tail(small, seed=3):
+        noised = batch.latents.clone()
+        h3_continue.show_tail(batch, None)
+    assert torch.equal(batch.latents[:12], noised[:12]) and torch.equal(batch.latents[20:], noised[20:])
+    assert torch.all(batch.latents[12:20] == 5) and batch.latents.shape == noised.shape
     plain_again = stage.forward(SimpleNamespace(references=[sheet]), None).extra["layout"]
     assert plain_again.num_condition_video_rows == 4  # no tail outside the block
 
@@ -279,7 +359,8 @@ def test_kept_latents_round_trip(tmp_path):
     video = tmp_path / "clip.mp4"
     latents = torch.randn(1, 16, 72, 4, 6)
     h3_continue.save(video, latents, 96, 64, "outputs/h3-r2v/a.mp4")
-    assert h3_continue.read_meta(video) == {"width": 96, "height": 64, "latents": 72, "continues": "outputs/h3-r2v/a.mp4"}
+    assert h3_continue.read_meta(video) == {"width": 96, "height": 64, "latents": 72, "continues": "outputs/h3-r2v/a.mp4",
+                                             "ready": True}
     tail = h3_continue.load_tail(video)
     assert tail.dtype == torch.float32 and tail.shape == (1, 16, 7, 4, 6)
     assert torch.allclose(tail, latents[:, :, -7:], atol=1e-2)

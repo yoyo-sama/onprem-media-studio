@@ -667,3 +667,22 @@ références sur la planche animée (une seule Riko, pas de collage) et sur une 
 multi-vues (une seule femme, fidèle à la planche, aucune vue collée). Chaque prompt portait les
 deux gardes. Les clips seuls sortent faibles en son (−33,6 et −49 LUFS, contre −18 pour une prise
 assemblée) : ce n'est pas une dérive, laissé pour plus tard.
+
+## Plus de second décodage (2026-12-23)
+
+`video-stitch` décodait de nouveau toute la prise alors que chaque segment avait déjà été décodé
+pour son propre MP4 : 245 s pour une prise de 47 s rendue en 2 000 s environ. Le décodeur vidéo de
+H3 a la mémoire courte : il travaille par blocs de 7 latents pris tous les 5, chacun donnant
+17 images dont les 5 premières sont fondues avec le bloc précédent. Un segment continu est
+maintenant décodé avec les 7 derniers latents du segment précédent à la place de ses 7 premiers,
+qui ne font que les refaire : à partir de son deuxième bloc (image 17), ses images sont celles que
+donne le décodage de la prise d'un seul tenant. La prise est coupée dans les MP4 des segments :
+chaque segment sauf le dernier sans ses 5 dernières images, chaque segment continu sans ses 17
+premières. Vérifié sur la classe du décodeur de FastVideo elle-même avec de petits poids
+aléatoires, sur CPU : les mêmes pixels au bit près, avec et sans tuiles spatiales. Les segments
+rendus avant ce changement sont encore décodés une fois de plus.
+
+Ce qui change en dehors du temps : le clip d'un segment continu s'ouvre sur la fin du précédent au
+lieu de sa version refaite, et le premier segment d'une prise, quand il vient de FastH3 V2 (texte
+ou première image), garde les pixels du décodeur de V2 là où le décodeur NVFP4 d'OmniRef le
+redessinait. Pas encore rendu sur un GB10 : le raccord après un segment V2 est celui à regarder.

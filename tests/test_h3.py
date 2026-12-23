@@ -122,6 +122,7 @@ def engines(monkeypatch, settings):
 
     monkeypatch.setattr(common, "load", load)
     monkeypatch.setattr(h3, "_reference", lambda path: ("ref", path.name))
+    monkeypatch.setattr(h3, "_master", lambda video, frames, ctx: log.setdefault("masters", []).append(video.name))
     monkeypatch.setattr(h3, "refine_inputs", lambda *a: (log.setdefault("refine", a), ("latents", "audio"))[1])
     return log
 

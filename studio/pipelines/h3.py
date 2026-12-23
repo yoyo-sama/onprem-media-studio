@@ -13,8 +13,8 @@ Three engines:
   about 0.6 MP (0.3 in that workflow, raised for faces), latent upscale to about 0.9 MP, then 3 refine steps at denoise
   0.4. `preview` stops after the first pass.
 
-One more GPU job, `video-stitch`, assembles a Relay take: the clips joined by
-latent continuation are put end to end as latents and decoded once.
+One more GPU job, `video-stitch`, assembles a Relay take from its clips: a clip that
+continues another is decoded as the take's next frames, so nothing is decoded twice.
 
 Rules carried over from 1.4 (LESSONS.md § 6):
 - the prompt arrives already compiled in the H3 grammar (`web/js/h3.js`) and
@@ -230,10 +230,13 @@ def _video_path(ctx) -> Path:
 
 
 def _keeper(path: Path, params: dict, continues: str | None = None):
-    """Keeps the clip's final video latents next to its MP4 (Engine.generate's `keep`)."""
+    """Keeps the clip's final video latents next to its MP4 (Engine.generate's `keep`), and has a
+    continuing clip decoded after the end of the previous one."""
     def keep(batch, fastvideo_args):
         h3_continue.save(path, h3_continue.final_latents(batch, fastvideo_args), params["width"],
                          params["height"], continues)
+        if continues:
+            h3_continue.show_tail(batch, fastvideo_args)
     return keep
 
 
@@ -250,9 +253,23 @@ def _outputs(result, path: Path, ctx, params: dict) -> list[Path]:
         kept.replace(h3_continue.latents_path(video))
     if not result.frames:
         raise RuntimeError("FastVideo returned no frames")
+    if not params.get("preview"):
+        _master(video, result.frames, ctx)
     common.tag_video(video, ctx, params)
     last = common.save_images([Image.fromarray(result.frames[-1])], ctx, params, role="last-frame", stem=video.stem)
     return [video, *last]
+
+
+def _master(video: Path, frames, ctx) -> None:
+    """Write the clip's image again, near lossless, beside the sound FastVideo wrote. FastVideo
+    encodes for speed (x264 ultrafast, crf 23), and a long take is cut out of these files."""
+    height, width = frames[0].shape[:2]
+    tmp = video.with_name(f".{video.stem}.master{video.suffix}")
+    try:
+        _encode((f.tobytes() for f in frames), width, height, tmp, ctx, sound=video)
+        tmp.replace(video)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _reference(path: Path):
@@ -531,13 +548,13 @@ def refine_inputs(video, audio, model_dir: Path, upscaler_file: Path, terms: dic
 
 
 class VideoStitch(Pipeline):
-    """A Relay take: its clips end to end. A run of clips joined by latent continuation (each one
-    rendered with continue_from the clip before it in the list) is put together as latents, each
-    continuing clip without its first TAIL_LATENTS latents (they redo the end of the clip before),
-    and decoded once by the OmniRef video VAE (h3_continue); any other clip is a cut and is taken
-    as its MP4. The sound is each clip's own, cut where its image is, brought to one loudness with
-    a 25 ms fade at each join (montage.assemble): one decode of a take's sound faded with the
-    take on the GB10, and an audio tail as condition faded it too."""
+    """A Relay take: its clips end to end. In a run of clips joined by latent continuation (each one
+    rendered with continue_from the clip before it in the list), each clip gives the frames that
+    are the take's (h3_continue.cuts); any other clip is a cut and is taken whole. A run with a
+    clip kept by an older version is put together as latents and decoded once more by the
+    OmniRef video VAE. The sound is each clip's own, without the seconds it redoes, brought to one
+    loudness with a 25 ms fade at each join (montage.assemble): one decode of a take's sound faded
+    with the take on the GB10, and an audio tail as condition faded it too."""
 
     id = "video-stitch"
     models = [OMNIREF]
@@ -568,17 +585,22 @@ class VideoStitch(Pipeline):
         try:
             for n, group in enumerate(groups):
                 if len(group) == 1:
-                    videos.append(paths[group[0]])
+                    videos.append((paths[group[0]], 0, None))
                     frames = [montage.probe(paths[group[0]])["frames"]]
                 else:
                     metas = [h3_continue.read_meta(paths[k]) for k in group]
                     frames = [h3_continue.frames_of(m["latents"]) for m in metas]
-                    videos.append(self._decode_run([paths[k] for k in group], metas, work / f"run{n}", ctx, models))
+                    if all(m["ready"] for m in metas):
+                        spans = h3_continue.cuts([m["latents"] for m in metas])
+                        videos += [(paths[k], *span) for k, span in zip(group, spans)]
+                    else:
+                        run = self._decode_run([paths[k] for k in group], metas, work / f"run{n}", ctx, models)
+                        videos.append((run, 0, None))
                 for j, k in enumerate(group):
                     start = h3_continue.TAIL_FRAMES / FPS if j else 0.0
                     sounds.append((paths[k], start, frames[j] / FPS - start))
             out = folder / f"{stem}.mp4"
-            ctx.progress(0.9, "Joining the sound of the clips")
+            ctx.progress(0.9, "Joining the clips")
             montage.assemble(videos, sounds, out, True, ctx)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -611,7 +633,7 @@ class VideoStitch(Pipeline):
             ctx.check()
             ctx.progress(0.6, f"Encoding {frames} frames")
             video = base.with_suffix(".mp4")
-            _encode(pixels, video, ctx)
+            _encode(_blocks(pixels), pixels.shape[4], pixels.shape[3], video, ctx)
         finally:
             pixels = None
             buffer.unlink(missing_ok=True)
@@ -620,21 +642,31 @@ class VideoStitch(Pipeline):
         return video
 
 
-def _encode(pixels, path: Path, ctx, chunk: int = 24) -> None:
-    """Float [0, 1] frames (1, 3, F, H, W) to an MP4 at 24 fps, near lossless (the take is encoded
-    again when its sound is added), quantised as FastVideo's video decoding stage does."""
-    import subprocess
+def _blocks(pixels, chunk: int = 24):
+    """Float [0, 1] frames (1, 3, F, H, W) as raw rgb24 bytes, quantised as FastVideo's video
+    decoding stage does."""
     import torch
-    _, _, count, height, width = pixels.shape
+    for t in range(0, pixels.shape[2], chunk):
+        block = pixels[0, :, t:t + chunk].mul(255).clamp_(0, 255).to(torch.uint8)
+        yield block.permute(1, 2, 3, 0).contiguous().numpy().tobytes()
+
+
+def _encode(blocks, width: int, height: int, path: Path, ctx, sound: Path | None = None) -> None:
+    """Raw rgb24 frames to an MP4 at 24 fps, near lossless (a take is encoded again when it is
+    assembled), with the sound of the file `sound`, copied. The preset is x264's veryfast: at
+    crf 12 it measured 47.0 dB against 47.6 for medium, in less than a third of the time."""
+    import subprocess
     args = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "12", "-preset", "medium",
-            "-pix_fmt", "yuv420p", str(path)]
+            "-r", str(FPS), "-i", "-"]
+    if sound:
+        args += ["-i", str(sound), "-map", "0:v", "-map", "1:a?", "-c:a", "copy"]
+    args += ["-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+             "-movflags", "+faststart", str(path)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
-            for t in range(0, count, chunk):
+            for block in blocks:
                 ctx.check()
-                block = pixels[0, :, t:t + chunk].mul(255).clamp_(0, 255).to(torch.uint8)
-                proc.stdin.write(block.permute(1, 2, 3, 0).contiguous().numpy().tobytes())
+                proc.stdin.write(block)
             proc.stdin.close()
             err = proc.stderr.read()
         except BaseException:

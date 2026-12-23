@@ -247,7 +247,7 @@ ajoute une carte Import d'image reliée à elle.
   plan-séquence avec des références et sans première image est `h3-r2v` sur elles, sans image
   de départ. Un segment continu sans planche, ou avec une image de
   fin (FL2VA), reste en `h3-i2v` sur l'image de transition du segment précédent, qui ne prend pas
-  de références. La chaîne se termine par `video-stitch`, qui décode d'un seul tenant les clips
+  de références. La chaîne se termine par `video-stitch`, qui coupe là où ils se rejoignent les clips
   qui se continuent et porte le son de la prise à -18 LUFS. LESSONS n°51 et 52.
 - Un segment ajouté après la fin d'une chaîne rendue fait d'abord extraire les images de
   transition du segment précédent (le dernier segment d'une chaîne n'en a pas).
