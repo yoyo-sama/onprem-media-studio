@@ -77,7 +77,7 @@ commit of its qualified render.
 | `h3-r2v` | References (≤9 images, 3 clips, 3 sounds) to video, two passes; also takes `image` (a start picture, held) or `continue_from` (the clip it continues) for the long take | FastH3 OmniRef NVFP4 (`fasth3-omniref-nvfp4`) + latent upscaler (`h3-latent-upscaler`, Apache-2.0) | as above | gb10-demo, 2026-10-30; `continue_from` 2026-11-20 and the held start picture 2026-11-22 on promaxgb10-95c7 |
 | `upscale-2x` | Image or video ×2 from the gallery | SPAN 2xNomosUni (`span-2x-nomosuni`) through spandrel | CC BY 4.0 (credited in `NOTICE`) | gb10-demo, 2026-11-06 |
 | (LLM) | Prompt enrichment, the long take's split, image description, the assistant chat | Gemma 4 26B-A4B Q4_0 (`gemma4-26b-a4b`) | Apache-2.0 | 2026-11-07 (ADR 0001 amendment) |
-| `video-stitch` | A long take: continuing clips cut where they meet, with no second decoding (PR #64), cuts as they are, sound at -18 LUFS | the OmniRef video VAE (`fasth3-omniref-nvfp4`) | as H3 | promaxgb10-95c7, by script then through the UI, 2026-11-20, with a second decoding; without it: not rendered yet |
+| `video-stitch` | A long take: continuing clips cut where they meet, with no second decoding (PR #64), cuts as they are, sound at -18 LUFS | the OmniRef video VAE (`fasth3-omniref-nvfp4`) | as H3 | promaxgb10-95c7, by script then through the UI, 2026-11-20; without a second decoding, by script, 2026-12-23 |
 | `video-concat`, `image-grid`, `video-frames` | Montage on the CPU worker (ffmpeg, Pillow) | none | — | — |
 
 **Dropped, and why** (do not bring them back without the owner asking):
@@ -341,8 +341,6 @@ The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 65 technical le
 Nothing below was asked to be done now; each waits for the owner.
 
 **Checks on a GB10, never done**
-- Long take without the second decoding (PR #64): compare a take with the same clips decoded at once,
-  and look at the join after a first segment from text or a first frame (another decoder).
 - FastVideo of 2026-12-22: every H3 path gave the same frames and sound as the previous version,
   except renders with a LoRA, clean but not compared with it ([H3.md](H3.md#precision)).
 - r2v with clip and sound references (PR #11): never rendered on a GB10.

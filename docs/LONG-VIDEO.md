@@ -629,5 +629,18 @@ with and without spatial tiles. Segments rendered before this change are still d
 What changes besides the time: a continuing segment's own clip opens on the previous one's end
 instead of its redone version, and a take's first segment, when it comes from FastH3 V2 (text or
 first frame), keeps the pixels of V2's decoder where the OmniRef NVFP4 decoder used to redraw it.
-Not rendered on a GB10 yet: the join after a V2 segment is the one to look at
-(`tools/qualify/stitch_check/stitch_check.sh` renders one and compares both assemblies).
+
+GB10 render (promaxgb10-95c7, 2026-12-23, `tools/qualify/stitch_check/stitch_check.sh`): a 5 s
+segment from text (V2) and two that continue it, 1280×736, 328 frames, assembled both ways.
+
+| | Cut out of the clips | Decoded at once |
+|---|---|---|
+| `video-stitch` | 3.3 s | 56.5 s |
+| Step between frames at join 1, after the V2 segment (frames around it) | 6.09 (5.69) | 5.89 (5.76) |
+| Step at join 2 (frames around it) | 4.60 (4.46) | 4.58 (4.48) |
+
+The largest step inside the take is 10.0. On the frames next to each join, nothing jumps and the two
+takes look the same. They are not the same files: the mean gap is 2.0 out of 255 on the continuing
+segments, each take having gone through two lossy encodings of its own (not measured apart), and 2.8 on
+the V2 segment, whose decoder differs. Writing the clips near lossless costs under 1 s each; they weigh
+8 to 10 MB for 5 s. Judged on still frames, not in motion.

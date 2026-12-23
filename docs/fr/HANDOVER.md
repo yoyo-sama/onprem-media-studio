@@ -82,7 +82,7 @@ Hugging Face de son rendu qualifié.
 | `h3-r2v` | Références (≤ 9 images, 3 clips, 3 sons) vers vidéo, deux passes ; prend aussi `image` (une image de départ, tenue) ou `continue_from` (le clip qu'il prolonge) pour le plan-séquence | FastH3 OmniRef NVFP4 (`fasth3-omniref-nvfp4`) + upscaler latent (`h3-latent-upscaler`, Apache-2.0) | comme ci-dessus | gb10-demo, 2026-10-30 ; `continue_from` le 2026-11-20 et l'image de départ tenue le 2026-11-22 sur promaxgb10-95c7 |
 | `upscale-2x` | Image ou vidéo ×2 depuis la galerie | SPAN 2xNomosUni (`span-2x-nomosuni`) via spandrel | CC BY 4.0 (crédité dans `NOTICE`) | gb10-demo, 2026-11-06 |
 | (LLM) | Enrichissement des prompts, découpage du plan-séquence, description d'images, chat de l'assistant | Gemma 4 26B-A4B Q4_0 (`gemma4-26b-a4b`) | Apache-2.0 | 2026-11-07 (amendement de l'ADR 0001) |
-| `video-stitch` | Un plan-séquence : clips qui se prolongent coupés là où ils se rejoignent, sans second décodage (PR #64), coupes telles quelles, son à -18 LUFS | le VAE vidéo d'OmniRef (`fasth3-omniref-nvfp4`) | comme H3 | promaxgb10-95c7, par script puis depuis l'interface, 2026-11-20, avec un second décodage ; sans lui : pas encore rendu |
+| `video-stitch` | Un plan-séquence : clips qui se prolongent coupés là où ils se rejoignent, sans second décodage (PR #64), coupes telles quelles, son à -18 LUFS | le VAE vidéo d'OmniRef (`fasth3-omniref-nvfp4`) | comme H3 | promaxgb10-95c7, par script puis depuis l'interface, 2026-11-20 ; sans second décodage, par script, 2026-12-23 |
 | `video-concat`, `image-grid`, `video-frames` | Montage sur le fil CPU (ffmpeg, Pillow) | aucun | — | — |
 
 **Abandonnés, et pourquoi** (ne pas les reprendre sans demande du propriétaire) :
@@ -367,9 +367,6 @@ techniques dans [LESSONS.md](LESSONS.md). Celles qui reviennent le plus souvent 
 Rien de ce qui suit n'a été demandé pour maintenant ; chaque point attend le propriétaire.
 
 **Vérifications sur GB10, jamais faites**
-- Plan-séquence sans second décodage (PR #64) : comparer une prise aux mêmes clips décodés d'un seul
-  tenant, et regarder le raccord après un premier segment venu du texte ou d'une première image (autre
-  décodeur).
 - FastVideo du 2026-12-22 : chaque chemin H3 a donné les mêmes images et le même son que la version
   précédente, sauf les rendus avec une LoRA, propres mais non comparés ([H3.md](H3.md#précision)).
 - r2v avec références clip et son (PR #11) : jamais rendu sur un GB10.
