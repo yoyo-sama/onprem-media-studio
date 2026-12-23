@@ -521,6 +521,8 @@ def test_reference_size_follows_comfyui_max(monkeypatch):
     monkeypatch.setitem(sys.modules, "fastvideo.pipelines.basic.minimax_h3", package)
     h3_runtime._size_references_like_comfyui()
     assert reference.resolve_reference_image_size(1344, 768) == (768, 1344)
+    # Newer FastVideo versions name the short edge they would use.
+    assert reference.resolve_reference_image_size(1344, 768, short_edge=2048) == (768, 1344)
 
 
 def test_cancel_interrupts_fastvideo(fake_fastvideo, tmp_path):

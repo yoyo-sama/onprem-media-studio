@@ -122,7 +122,8 @@ def reference_size(width: int, height: int, multiple: int = 32) -> tuple[int, in
 def _size_references_like_comfyui() -> None:
     from fastvideo.pipelines.basic.minimax_h3 import reference
     step = reference.MINIMAX_H3_CANVAS_MULTIPLE
-    reference.resolve_reference_image_size = lambda width, height: reference_size(width, height, step)
+    # FastVideo versions after 2026-11 pass their own short edge too; ours replaces it.
+    reference.resolve_reference_image_size = lambda width, height, **_: reference_size(width, height, step)
 
 
 class WholeFile:
