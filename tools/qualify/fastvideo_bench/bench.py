@@ -1,13 +1,13 @@
 """Host side of the FastVideo bench (bench.sh): standard library only.
 
     bench.py list    --studio URL                          past h3-r2v jobs that can be replayed
-    bench.py prepare --studio URL --data DIR --bench DIR JOB [JOB ...]
+    bench.py prepare --studio URL --data DIR --bench DIR JOB[:SEEDS] ...
     bench.py render  --server URL --bench DIR --variant NAME --seeds N
 
 `prepare` copies past h3-r2v jobs of the studio (request, seed, reference files) into the
 bench folder, so a variant renders what the owner really rendered. `render` posts them to a
 bench server, one at a time: a warm-up first, not kept, then each case with its own seed and
-the next ones.
+the next ones (JOB:1 keeps to its own seed).
 """
 
 import argparse
@@ -57,7 +57,8 @@ def list_jobs(args) -> None:
 
 def prepare(args) -> None:
     cases = []
-    for job_id in args.jobs:
+    for name in args.jobs:
+        job_id, _, seeds = name.partition(":")
         job = call(f"{args.studio}/api/jobs/{job_id}")
         if not replayable(job):
             sys.exit(f"{job_id} cannot be replayed (not a finished h3-r2v render on references alone)")
@@ -69,7 +70,7 @@ def prepare(args) -> None:
                 sys.exit(f"{job_id}: {ref} is no longer on disk")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        cases.append({"id": job_id, "params": request})
+        cases.append({"id": job_id, "params": request, **({"seeds": int(seeds)} if seeds else {})})
     (args.bench / "cases.json").write_text(json.dumps(cases, indent=2))
     print(f"{len(cases)} case(s) in {args.bench / 'cases.json'}")
 
@@ -92,7 +93,7 @@ def render(args) -> None:
         sys.exit(warm["error"])
     results = []
     for case in cases:
-        for k in range(args.seeds):
+        for k in range(case.get("seeds", args.seeds)):
             seed = case["params"]["seed"] + k
             job = render_one(args.server, {**case["params"], "seed": seed})
             entry = {"case": case["id"], "seed": seed, "status": job["status"], "error": job["error"],

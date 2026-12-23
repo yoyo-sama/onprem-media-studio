@@ -4,7 +4,7 @@
 #
 #   bench.sh build              builds the image studio:fastvideo-bench; the studio keeps running
 #   bench.sh list               past renders that can be replayed
-#   bench.sh prepare JOB...     copies these renders' requests and references into the bench folder
+#   bench.sh prepare JOB[:SEEDS]... copies these renders' requests and references into the bench folder
 #   bench.sh render [VARIANT..] STOPS the studio, renders, starts it again (also after an error)
 #   bench.sh compare            face report and contact sheets
 #
