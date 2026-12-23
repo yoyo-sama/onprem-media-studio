@@ -667,3 +667,39 @@ références sur la planche animée (une seule Riko, pas de collage) et sur une 
 multi-vues (une seule femme, fidèle à la planche, aucune vue collée). Chaque prompt portait les
 deux gardes. Les clips seuls sortent faibles en son (−33,6 et −49 LUFS, contre −18 pour une prise
 assemblée) : ce n'est pas une dérive, laissé pour plus tard.
+
+## Plus de second décodage (2026-12-23)
+
+`video-stitch` décodait de nouveau toute la prise alors que chaque segment avait déjà été décodé
+pour son propre MP4 : 245 s pour une prise de 47 s rendue en 2 000 s environ. Le décodeur vidéo de
+H3 a la mémoire courte : il travaille par blocs de 7 latents pris tous les 5, chacun donnant
+17 images dont les 5 premières sont fondues avec le bloc précédent. Un segment continu est
+maintenant décodé avec les 7 derniers latents du segment précédent à la place de ses 7 premiers,
+qui ne font que les refaire : à partir de son deuxième bloc (image 17), ses images sont celles que
+donne le décodage de la prise d'un seul tenant. La prise est coupée dans les MP4 des segments :
+chaque segment sauf le dernier sans ses 5 dernières images, chaque segment continu sans ses 17
+premières. Vérifié sur la classe du décodeur de FastVideo elle-même avec de petits poids
+aléatoires, sur CPU : les mêmes pixels au bit près, avec et sans tuiles spatiales. Les segments
+rendus avant ce changement sont encore décodés une fois de plus.
+
+Ce qui change en dehors du temps : le clip d'un segment continu s'ouvre sur la fin du précédent au
+lieu de sa version refaite, et le premier segment d'une prise, quand il vient de FastH3 V2 (texte
+ou première image), garde les pixels du décodeur de V2 là où le décodeur NVFP4 d'OmniRef le
+redessinait.
+
+Rendu sur GB10 (promaxgb10-95c7, 2026-12-23, `tools/qualify/stitch_check/stitch_check.sh`) : un
+segment de 5 s depuis un texte (V2) et deux qui le continuent, 1280×736, 328 images, assemblés des
+deux façons.
+
+| | Coupé dans les clips | Décodé d'un seul tenant |
+|---|---|---|
+| `video-stitch` | 3,3 s | 56,5 s |
+| Écart entre images au raccord 1, après le segment V2 (images autour) | 6,09 (5,69) | 5,89 (5,76) |
+| Écart au raccord 2 (images autour) | 4,60 (4,46) | 4,58 (4,48) |
+
+Le plus grand écart à l'intérieur de la prise est de 10,0. Sur les images voisines de chaque raccord,
+rien ne saute et les deux prises se ressemblent. Ce ne sont pas les mêmes fichiers : l'écart moyen est
+de 2,0 sur 255 sur les segments continus, chaque prise étant passée par deux encodages avec perte à
+elle (part non mesurée séparément), et de 2,8 sur le segment V2, dont le décodeur diffère. Écrire les
+clips presque sans perte coûte moins de 1 s chacun ; ils pèsent 8 à 10 Mo pour 5 s. Jugé sur des images
+fixes, pas en mouvement.

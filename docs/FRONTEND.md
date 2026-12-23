@@ -229,8 +229,8 @@ to it.
   none to choose. Segment 1 of a long take with references and no first frame is `h3-r2v` on
   them, with no start image. A continuous segment without sheets, or with an
   end image (FL2VA), stays `h3-i2v` on the previous segment's transition frame, which takes no
-  references. The chain ends with `video-stitch`, which decodes the continuing clips in one go
-  and levels the take's sound to -18 LUFS. LESSONS #51, #52.
+  references. The chain ends with `video-stitch`, which cuts the continuing clips where
+  they meet and levels the take's sound to -18 LUFS. LESSONS #51, #52.
 - A segment added after the end of a rendered chain gets the previous segment's transition
   frames extracted first (the last segment of a chain has none).
 - The Relay legend names every subject of the shot (1.4 lost the main character).

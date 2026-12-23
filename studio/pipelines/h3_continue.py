@@ -9,11 +9,15 @@ They are noised like any condition row (MINIMAX_H3_KEYFRAME_NOISE_AUG) and never
 so the new clip starts on the movement, the light and the faces of the previous one. No
 sound is carried over: an audio tail faded the sound out clip after clip on the GB10.
 
-The clips of a take are then put end to end in latent space, each continuing clip without
-its first TAIL_LATENTS latents (they redo the previous clip's last 22 frames), and decoded
-once (video-stitch): the causal VAE carries its history across the joins. Decoded apart,
-each clip restarted its VAE without history and a join jumped (mean gap 15.2 against 7.3,
-promaxgb10-95c7, 2026-11-19).
+A take must look as if its latents had been put end to end, each continuing clip without its
+first TAIL_LATENTS latents (they redo the previous clip's last 22 frames), and decoded at once:
+clips decoded apart jumped at the joins (mean gap 15.2 against 7.3, promaxgb10-95c7,
+2026-11-19). H3's video decoder works by chunks, each reading 7 latents, 5 after the chunk
+before, and giving 17 frames whose first 5 are blended with the chunk before. So a continuing
+clip is decoded with the previous clip's last 7 latents in place of its own first 7
+(`show_tail`): from its second chunk on, its frames are the take's. video-stitch only cuts the
+clips where the chunks meet (`cuts`) and decodes nothing. Clips kept by an older version, whose
+MP4 was not made for that, are still joined as latents and decoded once more.
 
 FastVideo has no such input; its Ref2VA latent preparation is wrapped, in this process only:
 the request is prepared as usual (sheets, target noise), then the tail is added as one more
@@ -42,6 +46,7 @@ def frames_of(latents: int) -> int:
 
 
 TAIL_FRAMES = frames_of(TAIL_LATENTS)  # 22
+CHUNK_FRAMES = 17
 
 
 def latents_path(video: Path) -> Path:
@@ -49,8 +54,9 @@ def latents_path(video: Path) -> Path:
 
 
 def read_meta(video: Path) -> dict | None:
-    """The metadata of a clip's saved latents (width, height, latents, continues), read from
-    the safetensors header without torch; None when the clip kept none."""
+    """The metadata of a clip's saved latents (width, height, latents, continues, ready), read
+    from the safetensors header without torch; None when the clip kept none. `ready`: its MP4
+    holds the take's own frames, near lossless, so it can be cut into a take."""
     path = latents_path(video)
     if not path.is_file():
         return None
@@ -58,7 +64,7 @@ def read_meta(video: Path) -> dict | None:
         size = int.from_bytes(fh.read(8), "little")
         meta = json.loads(fh.read(size)).get("__metadata__") or {}
     return {"width": int(meta["width"]), "height": int(meta["height"]), "latents": int(meta["latents"]),
-            "continues": meta.get("continues") or None}
+            "continues": meta.get("continues") or None, "ready": meta.get("ready") == "1"}
 
 
 def links(clips: list[str], metas: list[dict | None]) -> list[bool]:
@@ -83,6 +89,15 @@ def stitched_latents(counts: list[int]) -> int:
     total = counts[0] + sum(c - TAIL_LATENTS for c in counts[1:])
     frames_of(total)  # stays on the grid by construction; checked all the same
     return total
+
+
+def cuts(counts: list[int]) -> list[tuple[int, int]]:
+    """The frames [start, end) each clip of a run gives to the take, from the clips' latent counts.
+    A clip followed by another stops at its last chunk's end: its 5 frames after it are blended
+    with the next chunk, which the next clip holds after its own first chunk."""
+    last = len(counts) - 1
+    return [(CHUNK_FRAMES if k else 0, frames_of(c) - (0 if k == last else TAIL_FRAMES - CHUNK_FRAMES))
+            for k, c in enumerate(counts)]
 
 
 # ── FastVideo ────────────────────────────────────────────────────────────────
@@ -113,7 +128,7 @@ def save(video: Path, latents, width: int, height: int, continues: str | None) -
     """Keep a clip's final video latents (DiT-normalised) next to its MP4."""
     from safetensors.torch import save_file
     path = latents_path(video)
-    meta = {"width": str(width), "height": str(height), "latents": str(latents.shape[2])}
+    meta = {"width": str(width), "height": str(height), "latents": str(latents.shape[2]), "ready": "1"}
     if continues:
         meta["continues"] = continues
     save_file({"video": latents.detach().to("cpu").half().contiguous()}, str(path), metadata=meta)
@@ -129,6 +144,20 @@ def final_latents(batch, fastvideo_args):
     _, channels, frames, height, width = batch.raw_latent_shape
     return unpatchify_video_tokens(batch.latents[layout.num_condition_video_rows:], frames, height, width,
                                    channels, h3_dit_patch_size(fastvideo_args))
+
+
+def show_tail(batch, fastvideo_args) -> None:
+    """Just before a continuing clip is decoded: the previous clip's last latents in place of the
+    ones that redo them, so that the clip's frames are those of the take."""
+    import torch
+    from fastvideo.pipelines.basic.minimax_h3.packing import h3_dit_patch_size, patchify_video_latents
+    from fastvideo.pipelines.basic.minimax_h3.stages.minimax_h3_latent_preparation import MINIMAX_H3_LAYOUT_KEY
+    layout = batch.extra[MINIMAX_H3_LAYOUT_KEY]
+    if tuple(_tail[0].shape[3:]) != (layout.latent_height, layout.latent_width):
+        raise ValueError("The clip is not rendered at the size of the clip it continues")
+    first = layout.num_condition_video_rows
+    rows = patchify_video_latents(_tail[0].to(batch.latents), h3_dit_patch_size(fastvideo_args))
+    batch.latents = torch.cat((batch.latents[:first], rows, batch.latents[first + len(rows):]))
 
 
 def install() -> None:

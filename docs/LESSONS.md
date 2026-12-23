@@ -415,6 +415,13 @@ French version: [fr/LESSONS.md](fr/LESSONS.md).
     studio); and the AdaLN cache reads the weights past a LoRA on them, so it is off with a stack.
     FP4 attention on the references saves 6 to 16 % more but changes the picture, and one fisherman of two
     gained a hood: an option, off by default. (promaxgb10-95c7, 2026-12-23)
+65. **Read how far a decoder looks back before decoding again.** #52 blamed the join of clips decoded
+    apart on a causal VAE without history, so the take was decoded whole a second time, about 10 % of
+    its render time. FastVideo's decoder reads chunks of 7 latents, each blended over 5 frames with
+    the one before, and nothing further back: the previous clip's last 7 latents, put in place of the
+    ones that redo them, are all the history a continuing clip needs. The clips' MP4s then had to be
+    good enough to be cut into the take: FastVideo writes them for speed (ultrafast, crf 23).
+    docs/LONG-VIDEO.md § No second decoding. (2026-12-23)
 
 ## 8. Front end (for the port in step 4)
 

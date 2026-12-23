@@ -467,6 +467,14 @@ Version anglaise (de référence) : [../LESSONS.md](../LESSONS.md).
     avec une pile. L'attention FP4 sur les références gagne encore 6 à 16 % mais change l'image, et un
     pêcheur sur deux a gagné une capuche : une option, désactivée par défaut. (promaxgb10-95c7,
     2026-12-23)
+65. **Lire jusqu'où un décodeur regarde en arrière avant de décoder de nouveau.** Le n°52 attribuait le
+    raccord des clips décodés séparément à un VAE causal sans historique ; la prise était donc
+    décodée en entier une seconde fois, environ 10 % de son temps de rendu. Le décodeur de FastVideo
+    lit des blocs de 7 latents, chacun fondu sur 5 images avec le précédent, et rien plus loin : les
+    7 derniers latents du clip précédent, mis à la place de ceux qui les refont, sont tout
+    l'historique dont un clip continu a besoin. Il fallait ensuite que les MP4 des clips soient assez
+    bons pour y couper la prise : FastVideo les écrit pour la vitesse (ultrafast, crf 23).
+    docs/fr/LONG-VIDEO.md § Plus de second décodage. (2026-12-23)
 
 ## 8. Front end (pour le portage de l'étape 4)
 

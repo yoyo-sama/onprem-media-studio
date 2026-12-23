@@ -201,23 +201,26 @@ class VideoConcat(Pipeline):
         return [out]
 
 
-def assemble(videos: list[Path], sounds: list[tuple[Path, float, float]], out: Path, smooth: bool, ctx) -> None:
-    """One take for video-stitch: `videos` end to end, and as its sound each (clip, start, seconds)
-    cut out of a clip's own sound and put end to end, padded with silence where a clip's sound is
-    shorter, so that the sound stays in step with the image (a stitched run is one video for the
-    sounds of several clips). Silent when a clip has none; `smooth` levels the sounds as
+def assemble(videos: list[tuple[Path, int, int | None]], sounds: list[tuple[Path, float, float]],
+             out: Path, smooth: bool, ctx) -> None:
+    """One take for video-stitch: `videos` (clip, first frame, end frame or None for all) end to end,
+    and as its sound each (clip, start, seconds) cut out of a clip's own sound and put end to end,
+    padded with silence where a clip's sound is shorter, so that the sound stays in step with the
+    image (a clip's image and sound are not cut at the same frame, and a decoded run is one video
+    for the sounds of several clips). Silent when a clip has none; `smooth` levels the sounds as
     video-concat does."""
-    info = [probe(p) for p in videos]
-    width, height = info[0]["width"], info[0]["height"]
+    first = probe(videos[0][0])
+    width, height = first["width"], first["height"]
     audio = all(probe(p)["audio"] for p, _, _ in sounds)
     if not audio:
         ctx.progress(0.92, "A clip has no sound: the take is silent")
     smooth = audio and smooth
     gains = level_gains([loudness(p)[0] for p, _, _ in sounds]) if smooth else [0.0] * len(sounds)
     args, chain = ["ffmpeg", "-v", "error", "-y"], ""
-    for n, path in enumerate(videos):
+    for n, (path, start, end) in enumerate(videos):
         args += ["-i", str(path)]
-        chain += (f"[{n}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        cut = f"trim=start_frame={start}" + (f":end_frame={end}" if end is not None else "")
+        chain += (f"[{n}:v]{cut},setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,"
                   f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS}[v{n}];")
     chain += "".join(f"[v{n}]" for n in range(len(videos))) + f"concat=n={len(videos)}:v=1:a=0[v]"
     if audio:

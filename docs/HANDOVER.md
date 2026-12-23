@@ -3,8 +3,8 @@
 French version: [fr/HANDOVER.md](fr/HANDOVER.md).
 
 This page lets someone (a person or an AI model) pick up the development of OnPrem Media Studio
-with no earlier context. It is a snapshot of **2026-11-25, `main` after PR #58** (`9ff92e0`, then
-the previous refresh of this page, PR #57). It summarises and points to the reference documents; when
+with no earlier context. It is a snapshot of **2026-12-23, `main` after PR #63** (`50611ac`) and
+PR #64. It summarises and points to the reference documents; when
 they disagree with this page, the code and the reference documents win. Read next, in this
 order: [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [LESSONS.md](LESSONS.md),
 [adr/0001-inference-stack.md](adr/0001-inference-stack.md), then the page of the part you work
@@ -27,7 +27,7 @@ end driving ComfyUI and Ollama). The goals set by the project owner (GitHub `yoy
 - **Long videos** are the owner's main goal since mid-November: videos of a minute or more where
   the subjects (face, hair, build, clothes) and the scene stay the same from start to end, with
   as little interaction as possible (brief → length → one click, no review step), § 4.
-- **The 1.4 lessons carry over** ([LESSONS.md](LESSONS.md), 58 entries now).
+- **The 1.4 lessons carry over** ([LESSONS.md](LESSONS.md), 65 entries now).
 - **Targets**: DGX OS on a GB10 (ARM64, unified memory) first, in Docker. Ubuntu next. Omarchy
   and Windows 11 (x86 and ARM64) later. Bare metal later (see § 10).
 - **The product name must stay easy to change**: it lives in `studio/config.py` (`APP_NAME`,
@@ -50,7 +50,7 @@ second compose service, `updater`, does the in-app update. Details:
 | Server | FastAPI (`studio/main.py`), job queue `studio/jobs.py` (history in `data/jobs.json`) |
 | Image engines | Hugging Face diffusers 0.42.1, official weights (`studio/pipelines/krea2.py`, `qwen.py`, `moss.py`, LoRA loading in `image_lora.py`) |
 | Video engines | FastVideo (pinned commit in `docker/Dockerfile`) for MiniMax H3 (`h3.py`, `h3_runtime.py`, `h3_upscaler.py`, `h3_lora.py`), plus two patches of FastVideo's latent preparation for the long take: `h3_continue.py` (a clip continues the previous one's last 7 video latents) and `h3_start_frame.py` (a start picture held 22 frames in a Ref2VA render) |
-| Montage | `studio/pipelines/montage.py`: `video-concat`, `image-grid`, `video-frames` on the CPU worker, `video-stitch` on the GPU (a take decoded once from its latents, sound at -18 LUFS) |
+| Montage | `studio/pipelines/montage.py`: `video-concat`, `image-grid`, `video-frames` on the CPU worker, `video-stitch` on the GPU worker (a take cut out of its clips, sound at -18 LUFS; decodes only clips of an older version) |
 | LLM | llama.cpp `llama-server` b11982 built for sm_121, Gemma 4 26B-A4B GGUF + mmproj (`studio/llm.py`) |
 | Model download | `huggingface_hub`, per file, `.complete` marker, pinned `revision` per catalog entry (`studio/models.py`, `studio/catalog.json`) |
 | Prompt compilers | The 1.4 JavaScript engine ported to English, in the front end (`web/js/prompts.js`); the backend only runs inference and receives final prompts (ADR 0001) |
@@ -77,7 +77,7 @@ commit of its qualified render.
 | `h3-r2v` | References (≤9 images, 3 clips, 3 sounds) to video, two passes; also takes `image` (a start picture, held) or `continue_from` (the clip it continues) for the long take | FastH3 OmniRef NVFP4 (`fasth3-omniref-nvfp4`) + latent upscaler (`h3-latent-upscaler`, Apache-2.0) | as above | gb10-demo, 2026-10-30; `continue_from` 2026-11-20 and the held start picture 2026-11-22 on promaxgb10-95c7 |
 | `upscale-2x` | Image or video ×2 from the gallery | SPAN 2xNomosUni (`span-2x-nomosuni`) through spandrel | CC BY 4.0 (credited in `NOTICE`) | gb10-demo, 2026-11-06 |
 | (LLM) | Prompt enrichment, the long take's split, image description, the assistant chat | Gemma 4 26B-A4B Q4_0 (`gemma4-26b-a4b`) | Apache-2.0 | 2026-11-07 (ADR 0001 amendment) |
-| `video-stitch` | A long take: continuing clips decoded once from their latents, cuts as they are, sound at -18 LUFS | the OmniRef video VAE (`fasth3-omniref-nvfp4`) | as H3 | promaxgb10-95c7, by script then through the UI, 2026-11-20 |
+| `video-stitch` | A long take: continuing clips cut where they meet, with no second decoding (PR #64), cuts as they are, sound at -18 LUFS | the OmniRef video VAE (`fasth3-omniref-nvfp4`) | as H3 | promaxgb10-95c7, by script then through the UI, 2026-11-20; without a second decoding, by script, 2026-12-23 |
 | `video-concat`, `image-grid`, `video-frames` | Montage on the CPU worker (ffmpeg, Pillow) | none | — | — |
 
 **Dropped, and why** (do not bring them back without the owner asking):
@@ -146,7 +146,7 @@ range.
    several scenes sends **no setting reference** (a place image anchors the character there);
    segments that send fewer references renumber their `<Subject N>` and write a left-out one as
    its description.
-4. The take ends with `video-stitch`: continuing clips decoded once, cuts as they are, -18 LUFS,
+4. The take ends with `video-stitch`: continuing clips cut where they meet, cuts as they are, -18 LUFS,
    25 ms fades, true-peak limiter.
 
 Measured on promaxgb10-95c7: a 10 s `h3-r2v` segment takes about 4–5 min with one reference and
@@ -202,7 +202,7 @@ one to another.**
 | Machine | User | Role |
 |---|---|---|
 | `gb10-demo` | `spark` | First 2.0 test machine (qualifications of 2026-10-30, Upscale ×2). Was short on disk on 2026-10-30. Not used since mid-November. |
-| `promaxgb10-95c7` | `spark` | The owner's machine running the Docker install (repo `/home/spark/onprem-media-studio`, container `studio`). Every render since 2026-11-07. **Runs `main` 9ff92e0**, rebuilt on 2026-11-25 22:42 UTC after PR #58 (queue empty, health OK). Reached through Remote Control, which the owner turns on from Claude Desktop. Holds `control-tests/` (the PR #55/#56/#58 control renders, reports `inspection*.md`): delete only on the owner's word. Also holds ~200 GB of another tool's ComfyUI models in `~/.zcode`: not ours, leave them. |
+| `promaxgb10-95c7` | `spark` | The owner's machine running the Docker install (repo `/home/spark/onprem-media-studio`, container `studio`). Every render since 2026-11-07. **Runs `main` 50611ac** since 2026-12-23, after PR #63; image to go back to: `studio:before-pr63`. Reached through Remote Control, which the owner turns on from Claude Desktop. Holds `control-tests/` (the PR #55/#56/#58 control renders, reports `inspection*.md`): delete only on the owner's word. Also holds ~200 GB of another tool's ComfyUI models in `~/.zcode`: not ours, leave them. |
 | `promaxgb10-6c5f` | `sparks` | Hosts **1.4** (ComfyUI, `comfyui-nvidia`, open-webui, spark-control-center). Not a 2.0 test machine. |
 
 Working on promaxgb10-95c7:
@@ -226,7 +226,7 @@ branch: the owner deletes old remote branches in the GitHub interface.
 
 ## 7. Rules learned (beyond LESSONS.md)
 
-The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 58 technical lessons in
+The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 65 technical lessons in
 [LESSONS.md](LESSONS.md). The ones most often at stake:
 
 1. **No unqualified model in the catalog.** An entry is added `"qualified": false`; only a real
@@ -332,7 +332,9 @@ The owner's standing rules are in [AGENTS.md](../AGENTS.md); the 58 technical le
 | #56 | 2026-11-22 | Long take segment 1 on a first frame sees the subject references (`h3-r2v` + start picture held 22 frames); dropped references renumbered in prompts |
 | #57 | 2026-11-25 | This handover refreshed to `main` 756bc78 |
 | #58 | 2026-11-25 | Long take chain queued whole on the server (finishes with the page closed); over 15 s, Text2Video, Image2Video and Video from references become a long take; latent overlap counted in lengths; subjects' look from the split with no reference; alignment sentence once in Image2Video. Two closed-page control renders on 95c7 |
-| (this PR) | 2026-12 | FastVideo of 2026-12-22 with its AdaLN cache (same r2v videos, 20 % less time), "Speed: Fast (FP4)" on Video from references, off by default; bench in `tools/qualify/fastvideo_bench/` |
+| #59 to #62 | 2026-11-26 → 27 | Coherence guards in every H3 prompt, sheets described once, props only in the segments that name them (#60); a segment sends only the sheets of the characters it names (#61); first Ref2VA pass at 0.6 MP, for faces (#62); handover (#59) |
+| #63 | 2026-12-23 | FastVideo of 2026-12-22 with its AdaLN cache (same r2v videos, 20 % less time), "Speed: Fast (FP4)" on Video from references, off by default; bench in `tools/qualify/fastvideo_bench/` |
+| #64 | 2026-12-23 | Long take without a second decoding: a continuing clip is decoded after the previous one's end, `video-stitch` only cuts; H3 clips written near lossless |
 
 ## 10. Open items
 
