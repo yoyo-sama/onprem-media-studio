@@ -629,4 +629,5 @@ with and without spatial tiles. Segments rendered before this change are still d
 What changes besides the time: a continuing segment's own clip opens on the previous one's end
 instead of its redone version, and a take's first segment, when it comes from FastH3 V2 (text or
 first frame), keeps the pixels of V2's decoder where the OmniRef NVFP4 decoder used to redraw it.
-Not rendered on a GB10 yet: the join after a V2 segment is the one to look at.
+Not rendered on a GB10 yet: the join after a V2 segment is the one to look at
+(`tools/qualify/stitch_check/stitch_check.sh` renders one and compares both assemblies).

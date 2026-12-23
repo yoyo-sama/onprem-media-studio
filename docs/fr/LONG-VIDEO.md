@@ -685,4 +685,5 @@ rendus avant ce changement sont encore décodés une fois de plus.
 Ce qui change en dehors du temps : le clip d'un segment continu s'ouvre sur la fin du précédent au
 lieu de sa version refaite, et le premier segment d'une prise, quand il vient de FastH3 V2 (texte
 ou première image), garde les pixels du décodeur de V2 là où le décodeur NVFP4 d'OmniRef le
-redessinait. Pas encore rendu sur un GB10 : le raccord après un segment V2 est celui à regarder.
+redessinait. Pas encore rendu sur un GB10 : le raccord après un segment V2 est celui à regarder
+(`tools/qualify/stitch_check/stitch_check.sh` en rend un et compare les deux assemblages).
